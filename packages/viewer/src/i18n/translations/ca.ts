@@ -405,6 +405,7 @@ export const ca: ViewerTranslationKey = {
   pitchUp: 'Puja l’altura',
   pitchDown: 'Baixa l’altura',
   penWriteMode: 'Escriu',
+  penEraseMode: 'Esborra',
   penSelectMode: 'Selecciona',
   stylusToolsLabel: 'Eines del llapis òptic',
   selectionStartHandle: 'Inici de la selecció',

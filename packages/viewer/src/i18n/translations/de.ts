@@ -407,6 +407,7 @@ export const de: ViewerTranslationKey = {
   pitchUp: 'Tonhöhe erhöhen',
   pitchDown: 'Tonhöhe verringern',
   penWriteMode: 'Schreiben',
+  penEraseMode: 'Radieren',
   penSelectMode: 'Auswählen',
   stylusToolsLabel: 'Stiftwerkzeuge',
   selectionStartHandle: 'Auswahlanfang',

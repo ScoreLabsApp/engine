@@ -3,6 +3,8 @@
 export interface PenPoint {
   x: number;
   y: number;
+  /** Stylus pressure (0..1) when available, used for tapered calligraphy ink. */
+  p?: number;
 }
 
 export interface PenBox {

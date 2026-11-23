@@ -377,6 +377,62 @@ describe('scratchOut', () => {
     const box = { minX: 0, maxX: 1, minY: 0, maxY: 1 };
     expect(scratchOut(score, bar, 0, box)).toBeNull();
   });
+
+  it('collapses a bar back to a single whole-bar rest when every note is scratched out', () => {
+    const score = makeScore();
+    const bar = barOf(score, 1);
+    const xs = bar.measure.noteLayouts.map((nl) => nl.x);
+    const ys = bar.measure.noteLayouts.map((nl) => nl.y);
+    const box = {
+      minX: Math.min(...xs) - 5,
+      maxX: Math.max(...xs) + 5,
+      minY: Math.min(...ys) - 10,
+      maxY: Math.max(...ys) + 10,
+    };
+    const result = scratchOut(score, bar, 0, box);
+    expect(result?.count).toBe(4);
+    const v = voice(result!.score, 1);
+    expect(v).toHaveLength(1);
+    expect(v[0].isRest).toBe(true);
+    expect(v[0].duration).toBe(Duration.Whole);
+  });
+});
+
+describe('spatial beat placement and preview pitches', () => {
+  it('auto-inserts leading rests when writing past beat 1 in an empty bar', () => {
+    const score = makeScore();
+    const bar = barOf(score, 0);
+    // Write a quarter note ~60% across the empty 4/4 bar -> beat 3 (2 beats of leading rest).
+    const beat3X = bar.measure.x + bar.frame.space + (bar.measure.width - bar.frame.space) * 0.6;
+    const result = commitPenSymbols(score, bar, 0, [note(beat3X, [0])]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const v = voice(result.score, 0);
+    expect(v[0].isRest).toBe(true);
+    expect(v[0].duration).toBe(Duration.Half);
+    expect(v[1].isRest).toBe(false);
+    expect(v[1].notes[0].pitch?.midiNumber).toBe(71); // B4
+    expect(result.previewPitches.map((p) => p.midiNumber)).toEqual([71]);
+    expect(result.partIndex).toBe(0);
+    expect(result.measureIndex).toBe(0);
+  });
+
+  it('keeps a whole note on beat 1 even when drawn in the middle of an empty bar', () => {
+    const score = makeScore();
+    const bar = barOf(score, 0);
+    const midX = bar.measure.x + bar.measure.width * 0.55;
+    const result = commitPenSymbols(score, bar, 0, [
+      note(midX, [0], { filled: false, stem: false }),
+    ]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const v = voice(result.score, 0);
+    expect(v).toHaveLength(1);
+    expect(v[0].isRest).toBe(false);
+    expect(v[0].duration).toBe(Duration.Whole);
+  });
 });
 
 describe('nearStaff', () => {

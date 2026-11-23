@@ -182,6 +182,11 @@ export type PenCommitResult =
       marks: number;
       /** Symbols left out because they ran past the barline. */
       dropped: number;
+      /** Pitches of the last newly written note/chord, for immediate audio preview. */
+      previewPitches: Pitch[];
+      /** Part and measure index that were written to. */
+      partIndex: number;
+      measureIndex: number;
     }
   | { ok: false; reason: 'overflow' | 'no-target' | 'tie-no-notes' };
 
@@ -441,6 +446,7 @@ export function commitPenSymbols(
   let rests = 0;
   let chords = 0;
   let dropped = 0;
+  let previewPitches: Pitch[] = [];
   const written: MarkTarget[] = [];
   let firstWritten: number | null = null;
   const { units: allUnits, rest: otherMarks } = tupletUnits(symbols, marks, bar.frame.space);
@@ -452,7 +458,35 @@ export function commitPenSymbols(
 
     const ts = score.getTimeSignatureAt(measureIndex);
     const barLength = (ts.beats * 4) / ts.beatType;
-    const onset = measure.getNoteOffset(voiceIndex, slot.noteIndex);
+    let onset = measure.getNoteOffset(voiceIndex, slot.noteIndex);
+
+    // Spatial beat placement in an empty bar: if the user writes past beat 1 of a silent bar
+    // and the written symbols still fit after leading rests, automatically pad with rests up
+    // to that beat (like StaffPad). Writing a whole note anywhere in the bar still lands on beat 1.
+    const existingVoice = measure.getVoice(voiceIndex) || [];
+    const isEmptyBar =
+      slot.noteIndex === 0 &&
+      existingVoice.length === 1 &&
+      existingVoice[0].isRest &&
+      Math.abs(existingVoice[0].getDurationValue() - barLength) < EPSILON;
+
+    let leadingRestDuration = 0;
+
+    if (isEmptyBar && ts.beats > 1 && bar.measure.width > 0) {
+      const bodyLeft = bar.measure.x + bar.frame.space;
+      const bodyWidth = Math.max(1, bar.measure.x + bar.measure.width - bodyLeft);
+      const frac = (symbols[0].headX - bodyLeft) / bodyWidth;
+      const beatIndex = Math.max(0, Math.min(ts.beats - 1, Math.floor(frac * ts.beats)));
+      const beatUnit = 4 / ts.beatType;
+      const candidateLead = beatIndex * beatUnit;
+      const totalNewDuration = allUnits.reduce((sum, u) => sum + unitValue(u), 0);
+
+      if (beatIndex >= 1 && candidateLead + totalNewDuration <= barLength + EPSILON) {
+        leadingRestDuration = candidateLead;
+        onset += leadingRestDuration;
+      }
+    }
+
     // What fits before the barline is written; whatever would run past it is left out.
     let used = onset;
     let fitting = 0;
@@ -476,6 +510,25 @@ export function commitPenSymbols(
       noteIndex: slot.noteIndex,
       voiceIndex,
     };
+
+    if (leadingRestDuration > EPSILON) {
+      const baseRest = existingVoice[0].withRest(true);
+      const leading = decomposeDuration(leadingRestDuration).map((p) =>
+        baseRest.withDuration(p.duration, p.dotCount),
+      );
+      const trailing = decomposeDuration(barLength - leadingRestDuration).map((p) =>
+        baseRest.withDuration(p.duration, p.dotCount),
+      );
+      current = current.replaceMeasure(
+        partIndex,
+        staffIndex,
+        measureIndex,
+        measure.withVoice(voiceIndex, [...leading, ...trailing]),
+      );
+      sel = { ...sel, noteIndex: leading.length };
+      firstWritten = sel.noteIndex;
+    }
+
     const carried = carriedBefore(score, sel);
 
     /** The note or rest a symbol makes, built on the item it is written over. */
@@ -488,6 +541,7 @@ export function commitPenSymbols(
       // A head on the F line in G major is F sharp: the pen writes notes as the key has them,
       // like a typed letter does — unless a sign says otherwise.
       const pitches = penNotePitches(s, clef, keyAlters, carried);
+      previewPitches = pitches.map((p) => p.pitch);
       const base = target.withRest(false).withPitch(pitches[0].pitch);
       const first = base.notes[0];
       const made = pitches.map(({ pitch, accidental }) => {
@@ -581,6 +635,9 @@ export function commitPenSymbols(
     ties: tiedCount,
     marks: placed.count + (marks.length - otherMarks.length),
     dropped,
+    previewPitches,
+    partIndex,
+    measureIndex,
   };
 }
 
@@ -676,6 +733,31 @@ export function scratchOut(
         voiceIndex,
       );
       count++;
+    }
+
+    // If every note in this measure's voice is now a rest, collapse it back to a clean whole-bar
+    // rest so empty-measure rest hiding immediately clears the bar for fresh handwriting.
+    if (hit.size > 0) {
+      const m = current.parts[partIndex]?.staves[staffIndex]?.measures[ml.measureIndex];
+      const updatedVoice = m?.getVoice(voiceIndex) ?? [];
+
+      if (m && updatedVoice.length > 1 && updatedVoice.every((ns) => ns.isRest)) {
+        const ts = current.getTimeSignatureAt(ml.measureIndex);
+        const barLength = (ts.beats * 4) / ts.beatType;
+        const baseRest = updatedVoice[0].withRest(true);
+        const collapsed = decomposeDuration(barLength).map((piece) =>
+          baseRest.withDuration(piece.duration, piece.dotCount),
+        );
+
+        if (collapsed.length > 0) {
+          current = current.replaceMeasure(
+            partIndex,
+            staffIndex,
+            ml.measureIndex,
+            m.withVoice(voiceIndex, collapsed),
+          );
+        }
+      }
     }
   }
   return count ? { score: current, count } : null;

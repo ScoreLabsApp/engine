@@ -1003,6 +1003,7 @@ export class NoteRenderer {
     const ls = this.staffLineSpacing;
 
     const barsRest = noteSet.isRest && noteLayout.isWholeBarRest === true;
+    if (barsRest && this.config.hideEmptyMeasureRests) return;
     const drawnRestDuration = barsRest
       ? noteSet.duration === Duration.Longa
         ? Duration.Longa
@@ -1175,8 +1176,13 @@ export class NoteRenderer {
       : stemTopY;
 
     if (noteSet.isRest) {
-      // Hidden by the user, or printed once for every voice by the voice that keeps it.
-      if (firstNote.noteheadDisplay?.hidden || noteLayout.restSharedWithVoice !== undefined) {
+      // Hidden by the user, printed once for every voice by the voice that keeps it,
+      // or suppressed in empty measures while handwriting with a stylus.
+      if (
+        firstNote.noteheadDisplay?.hidden ||
+        noteLayout.restSharedWithVoice !== undefined ||
+        (barsRest && this.config.hideEmptyMeasureRests)
+      ) {
         return;
       }
 

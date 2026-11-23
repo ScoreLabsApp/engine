@@ -404,6 +404,7 @@ export const en = {
   pitchUp: 'Step pitch up',
   pitchDown: 'Step pitch down',
   penWriteMode: 'Write',
+  penEraseMode: 'Erase',
   penSelectMode: 'Select',
   stylusToolsLabel: 'Stylus tools',
   selectionStartHandle: 'Start of selection',

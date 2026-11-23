@@ -407,6 +407,7 @@ export const fr: ViewerTranslationKey = {
   pitchUp: 'Monter la hauteur',
   pitchDown: 'Baisser la hauteur',
   penWriteMode: 'Écrire',
+  penEraseMode: 'Effacer',
   penSelectMode: 'Sélectionner',
   stylusToolsLabel: 'Outils du stylet',
   selectionStartHandle: 'Début de la sélection',

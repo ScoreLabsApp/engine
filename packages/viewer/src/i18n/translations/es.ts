@@ -406,6 +406,7 @@ export const es: ViewerTranslationKey = {
   pitchUp: 'Subir altura',
   pitchDown: 'Bajar altura',
   penWriteMode: 'Escribir',
+  penEraseMode: 'Borrar',
   penSelectMode: 'Seleccionar',
   stylusToolsLabel: 'Herramientas del lápiz',
   selectionStartHandle: 'Inicio de la selección',

@@ -171,6 +171,11 @@ export interface LayoutConfig {
   autoPaperEscalatedFrom?: PaperSize | 'Custom';
   orientation: 'portrait' | 'landscape';
   showLayoutBreaks?: boolean;
+  /**
+   * Suppress whole-bar rests in empty measures — used during stylus / handwriting note entry
+   * so empty bars present a clean staff to write on, like StaffPad.
+   */
+  hideEmptyMeasureRests?: boolean;
   theme?: 'light' | 'dark';
   connectBarlines?: boolean;
   /**

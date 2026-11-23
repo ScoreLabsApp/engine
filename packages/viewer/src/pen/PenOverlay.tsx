@@ -2,6 +2,7 @@ import { keySignatureAlters } from '@scorelabs/core';
 import React, { useEffect, useRef, useState } from 'react';
 
 import type { ScoreLayout } from '../../layouts/ScoreLayout';
+import { Pitch } from '../../models/Pitch';
 import { Score } from '../../models/Score';
 import { spelledNoteName } from '../../models/types';
 import { useTranslation } from '../contexts/LanguageContext';
@@ -38,6 +39,11 @@ export interface PenWrite {
   erased: number;
   /** Picked from the alternatives row: it replaces what the last write put there. */
   alternative?: boolean;
+  /** Pitches of the last newly written note/chord, for immediate audio feedback. */
+  previewPitches?: Pitch[];
+  /** Part and measure index that were written to. */
+  partIndex?: number;
+  measureIndex?: number;
 }
 
 interface PenOverlayProps {
@@ -49,6 +55,8 @@ interface PenOverlayProps {
   enabled: boolean;
   /** Stylus is in Pointer/Select mode: keep pen detection & scroll lock, skip handwriting ink. */
   selectOnly?: boolean;
+  /** Stylus is in Erase mode: dragging across notes silences them directly without drawing ink. */
+  eraseOnly?: boolean;
   /** Page units per CSS pixel: 1 inside a CSS-scaled page, the zoom level otherwise. */
   scale: number;
   /**
@@ -64,6 +72,8 @@ interface PenOverlayProps {
   hasGhostNote?: boolean;
   /** A stylus touched the score: the editor gives fingers back to scrolling. */
   onPenSeen?: () => void;
+  /** Registers an imperative undo handler for popping uncommitted ink strokes before score undo. */
+  onRegisterInkUndo?: (undoFn: (() => boolean) | null) => void;
   onWrite: (write: PenWrite) => void;
 }
 
@@ -92,11 +102,13 @@ const INK_REACH: Record<string, number> = { pen: 7, touch: 14, mouse: 7 };
  * How long the writing has to rest before it is read: enough to look at the staff and reach
  * for the next mark. A fingertip is slower to place than a nib.
  */
-const SETTLE_MS: Record<string, number> = { pen: 1000, touch: 1400, mouse: 1000 };
+const SETTLE_MS: Record<string, number> = { pen: 650, touch: 1200, mouse: 750 };
 /** Further wait when what is there so far reads as unfinished — a sign with no note yet. */
-const UNFINISHED_MS = 1600;
-/** A pen hovering over the page is about to write again; it holds the reading this long at most. */
-const HOVER_HOLD_MS = 4000;
+const UNFINISHED_MS = 1200;
+/** A pen actively moving in hover holds the reading this long at most (stationary hover does not). */
+const HOVER_HOLD_MS = 1200;
+/** Duration of the smooth blue-ink fade into engraved notation after a commit (ms). */
+const COMMIT_FADE_MS = 180;
 /** How long the alternatives row stays after a write. */
 const CHOICES_MS = 6000;
 
@@ -128,12 +140,42 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function pathData(stroke: PenStroke): string {
   if (stroke.length === 0) return '';
-  const [first, ...rest] = stroke;
-  const d = [`M ${first.x.toFixed(1)} ${first.y.toFixed(1)}`];
-  for (const p of rest) d.push(`L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`);
-  // A tap still leaves a visible dot.
-  if (rest.length === 0) d.push(`l 0.01 0`);
+  if (stroke.length === 1) {
+    return `M ${stroke[0].x.toFixed(1)} ${stroke[0].y.toFixed(1)} l 0.01 0`;
+  }
+  if (stroke.length === 2) {
+    return `M ${stroke[0].x.toFixed(1)} ${stroke[0].y.toFixed(1)} L ${stroke[1].x.toFixed(1)} ${stroke[1].y.toFixed(1)}`;
+  }
+
+  // Smooth quadratic midpoint curve for fluid handwriting feel.
+  const d = [`M ${stroke[0].x.toFixed(1)} ${stroke[0].y.toFixed(1)}`];
+
+  for (let i = 1; i < stroke.length - 1; i++) {
+    const mx = (stroke[i].x + stroke[i + 1].x) / 2;
+    const my = (stroke[i].y + stroke[i + 1].y) / 2;
+    d.push(
+      `Q ${stroke[i].x.toFixed(1)} ${stroke[i].y.toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`,
+    );
+  }
+
+  const last = stroke[stroke.length - 1];
+  d.push(`L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`);
   return d.join(' ');
+}
+
+function strokeWidthFor(stroke: PenStroke, baseSpace: number): number {
+  let sum = 0;
+  let count = 0;
+
+  for (const pt of stroke) {
+    if (pt.p !== undefined && pt.p > 0) {
+      sum += pt.p;
+      count++;
+    }
+  }
+
+  const pressure = count > 0 ? Math.max(0.15, Math.min(1, sum / count)) : 0.5;
+  return baseSpace * (0.11 + 0.12 * pressure);
 }
 
 /**
@@ -191,17 +233,28 @@ export function PenOverlay({
   voiceIndex,
   enabled,
   selectOnly = false,
+  eraseOnly = false,
   scale,
   drawWithAnyPointer = false,
   canBypassInkAt,
   hasDraggableNoteAt,
   hasGhostNote = false,
   onPenSeen,
+  onRegisterInkUndo,
   onWrite,
 }: PenOverlayProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const { t, noteNameStyle } = useTranslation();
+  // Active bar beat guides and live pitch/ledger-line preview under the stylus nib.
+  const [guide, setGuide] = useState<{
+    barX: number;
+    barWidth: number;
+    staffY: number;
+    space: number;
+    beats: number;
+    nib?: { x: number; snappedY: number; staffPos: number; label: string };
+  } | null>(null);
   // Why the last ink was refused, shown beside it while it fades. In page units.
   const [notice, setNotice] = useState<{
     x: number;
@@ -238,11 +291,13 @@ export function PenOverlay({
     voiceIndex,
     enabled,
     selectOnly,
+    eraseOnly,
     drawWithAnyPointer,
     canBypassInkAt,
     hasDraggableNoteAt,
     hasGhostNote,
     onPenSeen,
+    onRegisterInkUndo,
     onWrite,
     t,
     noteNameStyle,
@@ -254,11 +309,13 @@ export function PenOverlay({
     voiceIndex,
     enabled,
     selectOnly,
+    eraseOnly,
     drawWithAnyPointer,
     canBypassInkAt,
     hasDraggableNoteAt,
     hasGhostNote,
     onPenSeen,
+    onRegisterInkUndo,
     onWrite,
     t,
     noteNameStyle,
@@ -345,16 +402,78 @@ export function PenOverlay({
     const toPage = (e: PointerEvent): PenPoint => {
       const rect = root.getBoundingClientRect();
       const k = rect.width / (width || 1);
-      return { x: (e.clientX - rect.left) / k, y: (e.clientY - rect.top) / k };
+      const p = typeof e.pressure === 'number' && e.pressure > 0 ? e.pressure : 0.5;
+      return { x: (e.clientX - rect.left) / k, y: (e.clientY - rect.top) / k, p };
     };
 
-    const clearGroup = () => {
-      group.paths.forEach((p) => p.remove());
+    const updateGuideAt = (bar: PenBar | null, pt?: PenPoint) => {
+      if (!bar || latest.current.selectOnly || latest.current.eraseOnly) {
+        setGuide(null);
+        return;
+      }
+
+      const { score: curScore, noteNameStyle: style } = latest.current;
+      const mIdx = bar.measure.measureIndex;
+      const ts = curScore.getTimeSignatureAt(mIdx);
+      const space = bar.frame.space;
+      let nib: { x: number; snappedY: number; staffPos: number; label: string } | undefined;
+
+      if (pt) {
+        const staffPos = Math.round((bar.staff.y - pt.y) / (space / 2));
+
+        if (Math.abs(staffPos) <= 12) {
+          const clef = getEffectiveClefAt(
+            curScore,
+            bar.staff.partIndex,
+            bar.staff.staffIndex,
+            mIdx,
+          );
+          const keyAlters = keySignatureAlters(curScore.getKeySignatureAt(mIdx));
+          const natural = Pitch.fromStaffPosition(clef, staffPos);
+          const alter = keyAlters.get(natural.step) ?? 0;
+          const pitched = natural.withAlter(alter);
+          nib = {
+            x: pt.x,
+            snappedY: bar.staff.y - staffPos * (space / 2),
+            staffPos,
+            label: `${spelledNoteName(pitched.step, pitched.alter, style)}${pitched.octave}`,
+          };
+        }
+      }
+
+      setGuide({
+        barX: bar.measure.x,
+        barWidth: bar.measure.width,
+        staffY: bar.staff.y,
+        space,
+        beats: ts.beats,
+        nib,
+      });
+    };
+
+    const fadeCommitted = (paths: SVGPathElement[]) => {
+      paths.forEach((p) => {
+        p.style.transition = `opacity ${COMMIT_FADE_MS}ms ease-out`;
+        p.style.opacity = '0';
+        fading.add(p);
+      });
+      window.setTimeout(() => {
+        paths.forEach((p) => {
+          p.remove();
+          fading.delete(p);
+        });
+      }, COMMIT_FADE_MS + 20);
+    };
+
+    const clearGroup = (fade = false) => {
+      const paths = group.paths;
       group.strokes = [];
       group.pointerTypes = [];
       group.paths = [];
       group.bar = null;
       group.waited = false;
+      if (fade && paths.length > 0) fadeCommitted(paths);
+      else paths.forEach((p) => p.remove());
     };
 
     let noticeTimer: number | undefined;
@@ -555,11 +674,15 @@ export function PenOverlay({
       if (!bar) return refuse('no-bar');
 
       read = recognize(group.strokes, bar.frame, penContext(bar, voice));
-      if (read.unknown.length > 0) return refuse('unknown-marks');
+
+      const hasRecognized =
+        read.symbols.length > 0 || read.ties.length > 0 || read.marks.length > 0;
+
+      if (read.unknown.length > 0 && !hasRecognized) return refuse('unknown-marks');
 
       if (read.scratches.length > 0) {
         // Scratching and writing are kept apart: a scratch on its own erases.
-        if (read.symbols.length > 0 || read.ties.length > 0 || read.marks.length > 0) {
+        if (hasRecognized) {
           return refuse('scratch-and-notes');
         }
 
@@ -576,20 +699,70 @@ export function PenOverlay({
         }
         if (erased === 0) return refuse('scratch-over-nothing');
         log('erased');
-        clearGroup();
+        clearGroup(true);
+        setGuide(null);
         write({ score: next, cursor: null, notes: 0, rests: 0, chords: 0, ties: 0, erased });
         return;
       }
 
       const result = commitPenSymbols(current, bar, voice, read.symbols, read.ties, read.marks);
       if (!result.ok) return refuse(result.reason);
-      log('written');
+      log(read.unknown.length > 0 ? 'written-partial' : 'written');
       const pts = group.strokes.flat();
       const at = {
         x: Math.min(...pts.map((p) => p.x)),
         y: Math.min(...pts.map((p) => p.y)),
       };
-      clearGroup();
+
+      // Partial commit: if a few strokes were unrecognized alongside valid notes, commit the
+      // valid notes and only turn the unrecognized stroke(s) red instead of discarding the bar.
+      if (read.unknown.length > 0) {
+        const unknownSet = new Set(read.unknown);
+        const committedPaths: SVGPathElement[] = [];
+        const rejectedPaths: SVGPathElement[] = [];
+        const rejectedPts: PenPoint[] = [];
+
+        group.paths.forEach((p, idx) => {
+          if (unknownSet.has(idx)) {
+            rejectedPaths.push(p);
+            rejectedPts.push(...(group.strokes[idx] ?? []));
+          } else {
+            committedPaths.push(p);
+          }
+        });
+
+        group.strokes = [];
+        group.pointerTypes = [];
+        group.paths = [];
+        group.bar = null;
+        group.waited = false;
+        if (committedPaths.length > 0) fadeCommitted(committedPaths);
+
+        if (rejectedPts.length > 0) {
+          window.clearTimeout(noticeTimer);
+          setNotice({
+            x: Math.min(...rejectedPts.map((p) => p.x)),
+            y: Math.min(...rejectedPts.map((p) => p.y)),
+            key: 'penUnreadable',
+            onScreen: root.getBoundingClientRect().width / (width || 1),
+          });
+          noticeTimer = window.setTimeout(() => setNotice(null), REJECT_MS);
+        }
+        rejectedPaths.forEach((p) => {
+          p.setAttribute('stroke', INK_REJECTED);
+          fading.add(p);
+        });
+        window.setTimeout(() => {
+          rejectedPaths.forEach((p) => {
+            p.remove();
+            fading.delete(p);
+          });
+        }, REJECT_MS);
+      } else {
+        clearGroup(true);
+      }
+
+      setGuide(null);
       writtenRef.current = result.score;
       write({
         score: result.score,
@@ -600,6 +773,9 @@ export function PenOverlay({
         ties: result.ties,
         marks: result.marks,
         erased: 0,
+        previewPitches: result.previewPitches,
+        partIndex: result.partIndex,
+        measureIndex: result.measureIndex,
       });
       offerChoices(read, current, bar, voice, at);
     };
@@ -610,10 +786,14 @@ export function PenOverlay({
     const writes = (e: PointerEvent) =>
       latest.current.enabled &&
       !latest.current.selectOnly &&
+      !latest.current.eraseOnly &&
       onScore(e) &&
       (e.pointerType === 'pen' || latest.current.drawWithAnyPointer);
     const restingTouchAction = () =>
-      latest.current.enabled && !latest.current.selectOnly && latest.current.drawWithAnyPointer
+      latest.current.enabled &&
+      !latest.current.selectOnly &&
+      !latest.current.eraseOnly &&
+      latest.current.drawWithAnyPointer
         ? 'none'
         : '';
 
@@ -710,14 +890,16 @@ export function PenOverlay({
         return;
       }
 
-      // Hardware stylus eraser tail (`button === 5` or `buttons & 32` on Surface/Wacom/Android pens):
-      // drag across notes to silence them without drawing ink.
-      if (
-        e.pointerType === 'pen' &&
-        latest.current.enabled &&
-        onScore(e) &&
-        (e.button === 5 || (e.buttons & 32) !== 0)
-      ) {
+      // Hardware stylus eraser tail (`button === 5` or `buttons & 32` on Surface/Wacom/Android pens),
+      // or dedicated Erase mode in the stylus dock: drag across notes to silence them cleanly.
+      const isEraserMode =
+        latest.current.eraseOnly &&
+        e.button === 0 &&
+        (e.pointerType === 'pen' || latest.current.drawWithAnyPointer);
+      const isHardwareEraser =
+        e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
+
+      if (latest.current.enabled && onScore(e) && (isHardwareEraser || isEraserMode)) {
         e.preventDefault();
         e.stopPropagation();
         try {
@@ -832,7 +1014,8 @@ export function PenOverlay({
       path.setAttribute('stroke', INK);
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
-      path.setAttribute('stroke-width', String((bar?.frame.space ?? 10) * 0.16));
+      const barSpace = bar?.frame.space ?? 10;
+      path.setAttribute('stroke-width', String(strokeWidthFor([point], barSpace)));
       svg.appendChild(path);
       active = {
         id: e.pointerId,
@@ -842,6 +1025,7 @@ export function PenOverlay({
         at: performance.now(),
       };
       path.setAttribute('d', pathData(active.stroke));
+      updateGuideAt(group.bar ?? bar, point);
       sweep();
 
       // A pen resting on a notehead, with nothing else written yet, picks the note up: sliding
@@ -906,6 +1090,8 @@ export function PenOverlay({
       return travel <= space * PEN_GRAB_TRAVEL;
     };
 
+    let lastHoverPt: PenPoint | null = null;
+
     const onMove = (e: PointerEvent) => {
       if (e.pointerType === 'pen') notePenActivity('move');
       if (swallowPalm(e, 'move')) return;
@@ -942,12 +1128,23 @@ export function PenOverlay({
 
       if (!active || active.id !== e.pointerId) {
         // A pen hovering over the page is about to write: stop the browser from treating its
-        // touch-down as a scroll, and preview the hovered staff pitch on the score overlay.
+        // touch-down as a scroll, and preview the hovered staff pitch + beat guides on the overlay.
         if (e.pointerType === 'pen' && latest.current.enabled) {
           host.style.touchAction = 'none';
+          if (onScore(e)) latest.current.onPenSeen?.();
+          const pt = toPage(e);
+          const bar = locateBar(latest.current.layout, latest.current.pageIndex, pt.x, pt.y);
+          const space = bar?.frame.space ?? group.bar?.frame.space ?? 10;
+          const movedEnough =
+            !lastHoverPt || Math.hypot(pt.x - lastHoverPt.x, pt.y - lastHoverPt.y) > space * 0.4;
           const pending = settleTimer !== undefined && group.strokes.length > 0;
-          if (pending && performance.now() - group.lastEnd < HOVER_HOLD_MS) armSettle('pen');
+
+          if (pending && movedEnough && performance.now() - group.lastEnd < HOVER_HOLD_MS) {
+            lastHoverPt = pt;
+            armSettle('pen');
+          }
           if (e.buttons === 0 && onScore(e)) {
+            updateGuideAt(group.bar ?? bar, pt);
             dispatchCanvasMouse(e.target as Element, 'mousemove', e.clientX, e.clientY, 0);
           }
         }
@@ -958,6 +1155,10 @@ export function PenOverlay({
       const events = e.getCoalescedEvents?.() ?? [];
       for (const ev of events.length ? events : [e]) active.stroke.push(toPage(ev));
       active.path.setAttribute('d', pathData(active.stroke));
+      active.path.setAttribute(
+        'stroke-width',
+        String(strokeWidthFor(active.stroke, group.bar?.frame.space ?? 10)),
+      );
 
       // Moving at all commits this gesture to handwriting ink.
       if (grabTimer !== undefined && !restedStill(active.stroke)) clearHoldTimers();
@@ -1147,8 +1348,31 @@ export function PenOverlay({
     };
 
     const onLeave = (e: PointerEvent) => {
-      if (e.pointerType === 'pen' && !active) host.style.touchAction = restingTouchAction();
+      if (e.pointerType === 'pen' && !active) {
+        host.style.touchAction = restingTouchAction();
+        lastHoverPt = null;
+        if (group.strokes.length === 0) setGuide(null);
+      }
     };
+
+    const undoLastStroke = (): boolean => {
+      if (group.strokes.length === 0) return false;
+      window.clearTimeout(settleTimer);
+      settleTimer = undefined;
+      group.strokes.pop();
+      group.pointerTypes.pop();
+      group.paths.pop()?.remove();
+      group.waited = false;
+      if (group.strokes.length === 0) {
+        group.bar = null;
+        setGuide(null);
+      } else {
+        armSettle(group.pointerTypes[group.pointerTypes.length - 1] ?? 'pen');
+      }
+      sweep();
+      return true;
+    };
+    latest.current.onRegisterInkUndo?.(undoLastStroke);
 
     // iPad Safari scrolls on an Apple Pencil drag unless the touch is cancelled. It marks
     // pencil touches as `stylus`, so only those are stopped and a finger still scrolls.
@@ -1217,6 +1441,7 @@ export function PenOverlay({
     window.addEventListener('touchcancel', onTouchEnd);
 
     return () => {
+      latest.current.onRegisterInkUndo?.(null);
       clearHoldTimers();
       window.clearTimeout(settleTimer);
       window.clearTimeout(noticeTimer);
@@ -1262,11 +1487,101 @@ export function PenOverlay({
       }}
     >
       <svg
+        width={width * scale}
+        height={height * scale}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          display: 'block',
+          overflow: 'visible',
+          pointerEvents: 'none',
+        }}
+      >
+        {guide && (
+          <g data-pen-guide>
+            <rect
+              x={guide.barX + 1}
+              y={guide.staffY - guide.space * 2.5}
+              width={Math.max(0, guide.barWidth - 2)}
+              height={guide.space * 5}
+              rx={3}
+              fill="rgba(29, 78, 216, 0.045)"
+              stroke="rgba(29, 78, 216, 0.22)"
+              strokeWidth={Math.max(0.75, guide.space * 0.08)}
+            />
+            {guide.beats > 1 &&
+              Array.from({ length: guide.beats - 1 }, (_, i) => {
+                const bodyLeft = guide.barX + guide.space;
+                const bodyWidth = Math.max(1, guide.barWidth - guide.space);
+                const bx = bodyLeft + (bodyWidth * (i + 1)) / guide.beats;
+                return (
+                  <line
+                    key={i}
+                    x1={bx}
+                    y1={guide.staffY - guide.space * 2}
+                    x2={bx}
+                    y2={guide.staffY + guide.space * 2}
+                    stroke="rgba(29, 78, 216, 0.16)"
+                    strokeWidth={Math.max(0.6, guide.space * 0.06)}
+                    strokeDasharray={`${guide.space * 0.25} ${guide.space * 0.25}`}
+                  />
+                );
+              })}
+            {guide.nib && (
+              <g data-pen-nib-guide>
+                {Math.abs(guide.nib.staffPos) >= 6 &&
+                  Array.from(
+                    { length: Math.floor((Math.abs(guide.nib.staffPos) - 4) / 2) },
+                    (_, i) => {
+                      const sign = guide.nib!.staffPos > 0 ? 1 : -1;
+                      const pos = sign * (6 + i * 2);
+                      const ly = guide.staffY - pos * (guide.space / 2);
+                      return (
+                        <line
+                          key={pos}
+                          x1={guide.nib!.x - guide.space * 0.95}
+                          y1={ly}
+                          x2={guide.nib!.x + guide.space * 0.95}
+                          y2={ly}
+                          stroke="rgba(29, 78, 216, 0.55)"
+                          strokeWidth={Math.max(0.9, guide.space * 0.1)}
+                        />
+                      );
+                    },
+                  )}
+                <ellipse
+                  cx={guide.nib.x}
+                  cy={guide.nib.snappedY}
+                  rx={guide.space * 0.55}
+                  ry={guide.space * 0.38}
+                  fill="rgba(29, 78, 216, 0.22)"
+                  stroke="rgba(29, 78, 216, 0.6)"
+                  strokeWidth={Math.max(0.8, guide.space * 0.08)}
+                />
+                <text
+                  x={guide.nib.x + guide.space * 0.9}
+                  y={guide.nib.snappedY - guide.space * 0.45}
+                  fontSize={Math.max(9, guide.space * 1.05)}
+                  fontWeight={700}
+                  fontFamily="system-ui, -apple-system, sans-serif"
+                  fill={INK}
+                  opacity={0.85}
+                >
+                  {guide.nib.label}
+                </text>
+              </g>
+            )}
+          </g>
+        )}
+      </svg>
+      <svg
         ref={svgRef}
         width={width * scale}
         height={height * scale}
         viewBox={`0 0 ${width} ${height}`}
-        style={{ display: 'block', overflow: 'visible' }}
+        style={{ position: 'relative', display: 'block', overflow: 'visible' }}
       />
       {notice && (
         <div

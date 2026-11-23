@@ -29,7 +29,16 @@ import {
 } from '@scorelabs/core';
 import type { MusicBlock } from '@scorelabs/core/types/MusicBlock';
 import { PenTool } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { AudioPlayer } from '../../audio/AudioPlayer';
 import {
@@ -122,7 +131,7 @@ import { useTouchCanvasGestures } from '../hooks/useTouchCanvasGestures';
 import { useTouchNavigation } from '../hooks/useTouchNavigation';
 import { useTranscribeMidi } from '../hooks/useTranscribeMidi';
 import { DrawFab, type PenInputMode } from '../pen/DrawFab';
-import { PenOverlay, type PenWrite } from '../pen/PenOverlay';
+import type { PenWrite } from '../pen/PenOverlay';
 import { ReviewOverlay } from '../review/ReviewOverlay';
 import { type ReviewCallbacks, isReviewMark } from '../review/reviewModel';
 import { useReview } from '../review/useReview';
@@ -132,7 +141,6 @@ import { PedalTriggerEvent } from '../services/PedalControllerService';
 import { VocalSynthesisService } from '../services/VocalSynthesisService';
 import { trackEditorAction, trackNoteEntry, trackViewerEvent } from '../services/analytics';
 import { trackDownload } from '../services/downloadTracking';
-import { UserGuideView } from '../userGuide/UserGuideView';
 import { userGuidePageUrl } from '../userGuide/links';
 import { Point, Quadtree } from '../utils/Quadtree';
 import { CanvasTile, canvasBackingScale, isNearView, pageTiles } from '../utils/canvasBackingScale';
@@ -198,6 +206,7 @@ import {
 } from '../utils/measureClipboard';
 import { runNotationDoctor } from '../utils/notationDoctor';
 import { enterNote, nextEntrySlot } from '../utils/noteEntry';
+import { formatPartLabels } from '../utils/partLabels';
 import { perfEnd, perfStart } from '../utils/perfMarks';
 import {
   computeMarkingAnchor,
@@ -237,8 +246,7 @@ import { usePremiumFeatures } from '../utils/tier';
 import { BaseDialog } from './BaseDialog';
 import { ChordDialog } from './ChordDialog';
 import { ClefDialog } from './ClefDialog';
-import { ConductorStageView } from './Conductor/ConductorStageView';
-import { ConductorModePanel, ConductorPattern, ConductorStatus } from './ConductorModePanel';
+import type { ConductorPattern, ConductorStatus } from './ConductorModePanel';
 import { ScoreContextMenu, ScoreContextMenuActions, useScoreContextMenu } from './ContextMenu';
 import { FloatingInfoPanel } from './FloatingInfoPanel';
 import { GoToBarDialog } from './GoToBarDialog';
@@ -279,8 +287,25 @@ import { TranscribeRecordingStrip } from './TranscribeRecordingStrip';
 import { TransposeDialog, type TransposeScope } from './TransposeDialog';
 import { TupletDialog } from './TupletDialog';
 import { VirtualKeyboard } from './VirtualKeyboard';
-import { WaterfallCanvas, WaterfallNote } from './WaterfallCanvas';
+import type { WaterfallNote } from './WaterfallCanvas';
 import { WaterfallInstruments } from './WaterfallInstruments';
+
+const PenOverlay = lazy(() => import('../pen/PenOverlay').then((m) => ({ default: m.PenOverlay })));
+
+const UserGuideView = lazy(() =>
+  import('../userGuide/UserGuideView').then((m) => ({ default: m.UserGuideView })),
+);
+
+const WaterfallCanvas = lazy(() =>
+  import('./WaterfallCanvas').then((m) => ({ default: m.WaterfallCanvas })),
+);
+
+const ConductorStageView = lazy(() =>
+  import('./Conductor/ConductorStageView').then((m) => ({ default: m.ConductorStageView })),
+);
+const ConductorModePanel = lazy(() =>
+  import('./ConductorModePanel').then((m) => ({ default: m.ConductorModePanel })),
+);
 
 /** Typed settings for an assignment viewed in the score editor. */
 /** How long the zoom must rest before the page is repainted sharp at the new resolution. */
@@ -1297,6 +1322,15 @@ export function ScoreCanvas({
   const [isPreparingLearningMode, setIsPreparingLearningMode] = useState(false);
   const [pressedMidiNotes, setPressedMidiNotes] = useState<Set<number>>(new Set());
   const [playbackTime, setPlaybackTime] = useState(0);
+  const playbackTimeRef = useRef(0);
+  const playbackTimeListenersRef = useRef<Set<(time: number) => void>>(new Set());
+  const subscribePlaybackTime = useCallback((listener: (time: number) => void) => {
+    playbackTimeListenersRef.current.add(listener);
+    listener(playbackTimeRef.current);
+    return () => {
+      playbackTimeListenersRef.current.delete(listener);
+    };
+  }, []);
   const [totalDuration, setTotalDuration] = useState(0);
   const [waterfallNotes, setWaterfallNotes] = useState<WaterfallNote[]>([]);
   const [isWaterfallInstrumentsOpen, setIsWaterfallInstrumentsOpen] = useState(false);
@@ -3119,13 +3153,21 @@ export function ScoreCanvas({
   useEffect(() => {
     if (!isAnyPlaybackActive || !audioPlayer) return;
 
+    setTotalDuration(audioPlayer.getTotalDuration());
+
     let raf: number;
 
     const syncTime = () => {
       const VISUAL_LATENCY_OFFSET = 0.1;
       const curTime = Math.max(0, audioPlayer.getCurrentTime() - VISUAL_LATENCY_OFFSET);
-      setPlaybackTime(curTime);
-      setTotalDuration(audioPlayer.getTotalDuration());
+      playbackTimeRef.current = curTime;
+      playbackTimeListenersRef.current.forEach((listener) => listener(curTime));
+
+      // Only drive React state at 60 FPS for views that render from the playbackTime prop;
+      // PlaybackTimeline subscribes via DOM refs so normal playback causes zero ScoreCanvas renders.
+      if (isConductorStage || isLearningMode) {
+        setPlaybackTime(curTime);
+      }
 
       // If Conductor Stage is active, skip background score scrolling to save CPU/GPU cycles
       if (isConductorStage) {
@@ -3252,7 +3294,10 @@ export function ScoreCanvas({
     };
     raf = requestAnimationFrame(syncTime);
 
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      setPlaybackTime(playbackTimeRef.current);
+    };
   }, [
     isAnyPlaybackActive,
     audioPlayer,
@@ -3261,6 +3306,7 @@ export function ScoreCanvas({
     measureToSystemYMap,
     zoomLevel,
     isConductorStage,
+    isLearningMode,
     viewMode,
     isContinuousView,
   ]);
@@ -5297,6 +5343,8 @@ export function ScoreCanvas({
   useEffect(() => {
     setIsPlayingScore(isAnyPlaybackActive);
     if (!isAnyPlaybackActive) {
+      playbackTimeRef.current = 0;
+      playbackTimeListenersRef.current.forEach((listener) => listener(0));
       setPlaybackTime(0);
     }
   }, [isAnyPlaybackActive]);
@@ -5430,10 +5478,10 @@ export function ScoreCanvas({
     waterfallTargetPartIndex,
   ]);
 
-  // Handle playedNotes tracking
+  // Handle playedNotes tracking (only needed when the on-screen virtual keyboard is visible)
   useEffect(() => {
-    if (!isPlayingScore || !audioPlayer) {
-      setPlaybackMidiNotes([]);
+    if (!isPlayingScore || !audioPlayer || !showKeyboard) {
+      setPlaybackMidiNotes((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 
@@ -5481,7 +5529,7 @@ export function ScoreCanvas({
     return () => {
       cancelAnimationFrame(animationFrame);
     };
-  }, [isPlayingScore, audioPlayer, isLearningMode, waterfallTargetPartIndex]);
+  }, [isPlayingScore, audioPlayer, showKeyboard, isLearningMode, waterfallTargetPartIndex]);
 
   const clipboardRef = useRef<ClipboardContent | null>(null);
 
@@ -9267,6 +9315,7 @@ export function ScoreCanvas({
     onTranscribe: handleTranscribe,
     isTranscribing: transcribe.status !== 'idle',
     playbackTime: playbackTime,
+    subscribePlaybackTime: subscribePlaybackTime,
     totalDuration: totalDuration || audioPlayer?.getTotalDuration() || 0,
     onSeek: (t: number) => audioPlayer?.seek(t),
     trackedNotes: audioPlayer?.getTrackedNotes(),
@@ -12122,21 +12171,25 @@ export function ScoreCanvas({
 
     return (
       <>
-        <PenOverlay
-          layout={layout}
-          pageIndex={pIdx}
-          score={score}
-          voiceIndex={activeVoice}
-          enabled={penEnabled}
-          selectOnly={penSeen && penInputMode === 'select'}
-          scale={scale}
-          drawWithAnyPointer={fingerDraws}
-          canBypassInkAt={(x, y) => canStylusBypassInkAt(x, y, pIdx)}
-          hasDraggableNoteAt={(x, y) => hasStylusDraggableNoteAt(x, y, pIdx)}
-          hasGhostNote={ghostNote !== null}
-          onPenSeen={handlePenSeen}
-          onWrite={handlePenWrite}
-        />
+        {penEnabled && (
+          <Suspense fallback={null}>
+            <PenOverlay
+              layout={layout}
+              pageIndex={pIdx}
+              score={score}
+              voiceIndex={activeVoice}
+              enabled={penEnabled}
+              selectOnly={penSeen && penInputMode === 'select'}
+              scale={scale}
+              drawWithAnyPointer={fingerDraws}
+              canBypassInkAt={(x, y) => canStylusBypassInkAt(x, y, pIdx)}
+              hasDraggableNoteAt={(x, y) => hasStylusDraggableNoteAt(x, y, pIdx)}
+              hasGhostNote={ghostNote !== null}
+              onPenSeen={handlePenSeen}
+              onWrite={handlePenWrite}
+            />
+          </Suspense>
+        )}
         <SelectionHandlesOverlay
           score={score}
           layout={layout}
@@ -12368,41 +12421,50 @@ export function ScoreCanvas({
                   '&::-webkit-scrollbar': { height: 4 },
                 }}
               >
-                {score.getViews().map((view) => {
-                  const currentViewId = activeViewId ?? 'score';
-                  const isSelected = view.id === currentViewId;
-                  const label = view.kind === 'score' ? t.fullScore || 'Full Score' : view.name;
-                  return (
-                    <Box
-                      key={view.id}
-                      component="button"
-                      role="tab"
-                      aria-selected={isSelected}
-                      onClick={() => onSelectView(view.id)}
-                      sx={{
-                        border: '1px solid',
-                        borderColor: isSelected ? 'primary.main' : 'divider',
-                        bgcolor: isSelected ? 'primary.main' : 'transparent',
-                        color: isSelected ? 'primary.contrastText' : 'text.secondary',
-                        borderRadius: '999px',
-                        px: 1.25,
-                        py: 0.25,
-                        fontSize: '0.75rem',
-                        fontWeight: isSelected ? 600 : 500,
-                        lineHeight: 1.4,
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
-                        transition: 'all 0.15s ease',
-                        '&:hover': {
-                          borderColor: 'primary.main',
-                          color: isSelected ? 'primary.contrastText' : 'text.primary',
-                        },
-                      }}
-                    >
-                      {label}
-                    </Box>
+                {(() => {
+                  const partLabels = formatPartLabels(score.parts, t.part || 'Part');
+                  const labelByPartId = new Map<string, string>(
+                    score.parts.map((p, i) => [p.id, partLabels[i]]),
                   );
-                })}
+                  return score.getViews().map((view) => {
+                    const currentViewId = activeViewId ?? 'score';
+                    const isSelected = view.id === currentViewId;
+                    const label =
+                      view.kind === 'score'
+                        ? t.fullScore || 'Full Score'
+                        : labelByPartId.get(view.id) || view.name;
+                    return (
+                      <Box
+                        key={view.id}
+                        component="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        onClick={() => onSelectView(view.id)}
+                        sx={{
+                          border: '1px solid',
+                          borderColor: isSelected ? 'primary.main' : 'divider',
+                          bgcolor: isSelected ? 'primary.main' : 'transparent',
+                          color: isSelected ? 'primary.contrastText' : 'text.secondary',
+                          borderRadius: '999px',
+                          px: 1.25,
+                          py: 0.25,
+                          fontSize: '0.75rem',
+                          fontWeight: isSelected ? 600 : 500,
+                          lineHeight: 1.4,
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          transition: 'all 0.15s ease',
+                          '&:hover': {
+                            borderColor: 'primary.main',
+                            color: isSelected ? 'primary.contrastText' : 'text.primary',
+                          },
+                        }}
+                      >
+                        {label}
+                      </Box>
+                    );
+                  });
+                })()}
               </Box>
             )}
             {orientation === 'vertical' && isAnyPlaybackActive && (
@@ -12419,6 +12481,7 @@ export function ScoreCanvas({
               >
                 <PlaybackTimeline
                   currentTime={playbackTime}
+                  subscribePlaybackTime={subscribePlaybackTime}
                   duration={totalDuration || audioPlayer?.getTotalDuration() || 0}
                   onSeek={(t) => audioPlayer?.seek(t)}
                   trackedNotes={audioPlayer?.getTrackedNotes() ?? []}
@@ -12434,41 +12497,45 @@ export function ScoreCanvas({
                   zIndex: 1200,
                 }}
               >
-                <ConductorModePanel
-                  enabled={conductorEnabled}
-                  pattern={conductorPattern}
-                  onPatternChange={setConductorPattern}
-                  onUpdate={handleConductorUpdate}
-                  onClose={() => setConductorEnabled(false)}
-                  scoreBpm={score.bpm}
-                  playbackSpeed={playbackSpeed}
-                  isPlaying={isPlaying ?? false}
-                  onPlay={handlePlayPause}
-                />
+                <Suspense fallback={null}>
+                  <ConductorModePanel
+                    enabled={conductorEnabled}
+                    pattern={conductorPattern}
+                    onPatternChange={setConductorPattern}
+                    onUpdate={handleConductorUpdate}
+                    onClose={() => setConductorEnabled(false)}
+                    scoreBpm={score.bpm}
+                    playbackSpeed={playbackSpeed}
+                    isPlaying={isPlaying ?? false}
+                    onPlay={handlePlayPause}
+                  />
+                </Suspense>
               </Box>
             )}
             {isConductorStage && (
-              <ConductorStageView
-                score={viewScore}
-                audioPlayer={audioPlayer}
-                currentTime={playbackTime}
-                isPlaying={isPlaying ?? false}
-                onPlayPause={handlePlayPause}
-                onClose={leaveConductorStage}
-                layoutConfig={layoutConfig}
-                visiblePartIndices={visiblePartIndices}
-                theme={theme}
-                onPlaybackSpeedChange={onPlaybackSpeedChange}
-                playbackSpeed={playbackSpeed}
-                stageLayout={score.stageLayout}
-                hasPremium={hasPremiumAccess}
-                onRequestPremium={(feature) => onUpgrade?.({ feature, tier: 'premium' })}
-                onStageLayoutChange={
-                  onUpdateScore
-                    ? (layout) => onUpdateScore(score.withStageLayout(layout) as Score)
-                    : undefined
-                }
-              />
+              <Suspense fallback={null}>
+                <ConductorStageView
+                  score={viewScore}
+                  audioPlayer={audioPlayer}
+                  currentTime={playbackTime}
+                  isPlaying={isPlaying ?? false}
+                  onPlayPause={handlePlayPause}
+                  onClose={leaveConductorStage}
+                  layoutConfig={layoutConfig}
+                  visiblePartIndices={visiblePartIndices}
+                  theme={theme}
+                  onPlaybackSpeedChange={onPlaybackSpeedChange}
+                  playbackSpeed={playbackSpeed}
+                  stageLayout={score.stageLayout}
+                  hasPremium={hasPremiumAccess}
+                  onRequestPremium={(feature) => onUpgrade?.({ feature, tier: 'premium' })}
+                  onStageLayoutChange={
+                    onUpdateScore
+                      ? (layout) => onUpdateScore(score.withStageLayout(layout) as Score)
+                      : undefined
+                  }
+                />
+              </Suspense>
             )}
             {transcribe.status !== 'idle' && (
               <TranscribeRecordingStrip
@@ -12541,20 +12608,22 @@ export function ScoreCanvas({
                   overflow: 'hidden',
                 }}
               >
-                <WaterfallCanvas
-                  ref={waterfallScrollRef}
-                  onScroll={handleWaterfallScroll}
-                  notes={waterfallNotes}
-                  currentTime={playbackTime}
-                  isPlaying={isAnyPlaybackActive}
-                  audioPlayer={audioPlayer}
-                  showKeyboard={showKeyboard}
-                  pressedMidiNotes={pressedMidiNotes}
-                  ignoreOctaves={ignoreOctaves}
-                  onStatsUpdate={setLearningStats}
-                  hasMidi={midiDevicesConnected}
-                  height="100%"
-                />
+                <Suspense fallback={null}>
+                  <WaterfallCanvas
+                    ref={waterfallScrollRef}
+                    onScroll={handleWaterfallScroll}
+                    notes={waterfallNotes}
+                    currentTime={playbackTime}
+                    isPlaying={isAnyPlaybackActive}
+                    audioPlayer={audioPlayer}
+                    showKeyboard={showKeyboard}
+                    pressedMidiNotes={pressedMidiNotes}
+                    ignoreOctaves={ignoreOctaves}
+                    onStatsUpdate={setLearningStats}
+                    hasMidi={midiDevicesConnected}
+                    height="100%"
+                  />
+                </Suspense>
                 {showKeyboard && (
                   <Box
                     sx={{
@@ -14061,12 +14130,14 @@ export function ScoreCanvas({
                   borderColor: 'divider',
                 }}
               >
-                <UserGuideView
-                  language={language}
-                  variant="panel"
-                  onClose={() => setIsUserGuideOpen(false)}
-                  fullPageHref={userGuidePageUrl(language)}
-                />
+                <Suspense fallback={null}>
+                  <UserGuideView
+                    language={language}
+                    variant="panel"
+                    onClose={() => setIsUserGuideOpen(false)}
+                    fullPageHref={userGuidePageUrl(language)}
+                  />
+                </Suspense>
               </Paper>
             )}
 
@@ -14250,6 +14321,8 @@ export function ScoreCanvas({
                 color: 'primary.main',
                 zIndex: 4000,
                 flexDirection: 'column',
+                justifyContent: 'flex-start',
+                pt: { xs: '120px', md: '180px' },
                 gap: 2,
                 backgroundColor: (theme) =>
                   theme.palette.mode === 'dark'

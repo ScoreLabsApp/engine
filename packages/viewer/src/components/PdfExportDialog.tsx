@@ -16,7 +16,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 import { Score } from '../../models/Score';
 import { useTranslation } from '../contexts/LanguageContext';
-import { PdfExportOptions } from '../services/PdfService';
+import type { PdfExportOptions } from '../services/PdfService';
 import { viewDisplayName } from '../utils/viewNames';
 import { BaseDialog } from './BaseDialog';
 

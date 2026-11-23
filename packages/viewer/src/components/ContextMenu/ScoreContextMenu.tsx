@@ -51,7 +51,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Accidental, Articulation, BarlineStyle, Duration, Dynamic } from '../../../models/types';
 import { useTranslation } from '../../contexts/LanguageContext';
-import { viewerTranslations } from '../../i18n/translations';
+import { en as enTranslations } from '../../i18n/translations/en';
 import { trackEditorAction } from '../../services/analytics';
 import { AccidentalDisplayGlyphIcon, accidentalGlyphIcon } from '../Toolbar/MusicGlyphIcons';
 import {
@@ -166,7 +166,7 @@ export function ScoreContextMenu({
 }: ScoreContextMenuProps): React.JSX.Element | null {
   const theme = useTheme();
   const { t: contextT } = useTranslation();
-  const t = contextT || viewerTranslations.en;
+  const t = contextT || enTranslations;
   const [activeSubmenuId, setActiveSubmenuId] = useState<string | null>(null);
   const [submenuAnchorEl, setSubmenuAnchorEl] = useState<HTMLElement | null>(null);
   const submenuTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

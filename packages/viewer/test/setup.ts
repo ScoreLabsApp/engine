@@ -1,5 +1,15 @@
 import '@testing-library/jest-dom';
 
+import { registerViewerLanguage } from '../src/i18n/languageLoader';
+import { viewerTranslations } from '../src/i18n/translations';
+
+// Preload all 5 languages synchronously in Vitest so component tests rendering
+// `<LanguageProvider language="ca">` can assert translated labels without awaiting chunks.
+registerViewerLanguage('ca', viewerTranslations.ca);
+registerViewerLanguage('es', viewerTranslations.es);
+registerViewerLanguage('de', viewerTranslations.de);
+registerViewerLanguage('fr', viewerTranslations.fr);
+
 // jsdom ships neither IntersectionObserver nor ResizeObserver, but ScoreCanvas
 // uses the first to virtualise pages in Flow mode and the second to track the
 // container size. Without these stubs any test that renders ScoreCanvas throws

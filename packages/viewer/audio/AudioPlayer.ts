@@ -275,7 +275,15 @@ export class AudioPlayer {
 
   async init(): Promise<void> {
     this.unlockAudioContextSync();
-    if (Tone.getContext().state !== 'running') {
+    const ctx = Tone.getContext();
+
+    // Tone defaults to 100 ms lookAhead, which adds ~150-200 ms of start delay on Play.
+    // 30 ms keeps Web Audio scheduling glitch-free while making Play feel immediate, and
+    // getVisualLatencyOffset() reads ctx.lookAhead directly so cursor sync stays exact.
+    if (typeof ctx.lookAhead === 'number' && ctx.lookAhead > 0.03) {
+      ctx.lookAhead = 0.03;
+    }
+    if (ctx.state !== 'running') {
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
         Tone.start().catch(() => undefined),

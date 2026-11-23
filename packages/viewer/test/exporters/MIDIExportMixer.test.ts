@@ -12,37 +12,10 @@ import {
   Staff,
   withMixerChannel,
 } from '@scorelabs/core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { buildPerformance } from '../../audio/performance/buildPerformance';
-import { MIDIExporter } from '../../src/exporters/MIDIExporter';
-
-interface CapturedSequence {
-  notes: {
-    instrument: number;
-    pitch: number;
-    quantizedStartStep: number;
-    quantizedEndStep: number;
-  }[];
-  controlChanges: { controlNumber: number; controlValue: number; instrument: number }[];
-  pitchBends?: { time: number; bend: number; instrument: number; program: number }[];
-}
-
-let captured: CapturedSequence | null = null;
-
-// The shared mock stubs @magenta/music down to what the harmonizer needs; writing MIDI
-// needs the sequence helpers, so this file supplies its own and keeps the sequence the
-// exporter built, which is the thing actually under test.
-vi.mock('@magenta/music', () => ({
-  sequences: {
-    createQuantizedNoteSequence: () => ({ notes: [], controlChanges: [], tempos: [] }),
-    unquantizeSequence: (ns: CapturedSequence) => ns,
-  },
-  sequenceProtoToMidi: (ns: CapturedSequence) => {
-    captured = ns;
-    return new Uint8Array([0]);
-  },
-}));
+import { MIDIExporter, type MidiExportSequence } from '../../src/exporters/MIDIExporter';
 
 function makePart(name: string, instrumentKey: string): Part {
   return new Part(
@@ -68,17 +41,11 @@ function makeDuet(): Score {
   ]);
 }
 
-async function exportSequence(score: Score): Promise<CapturedSequence> {
-  await MIDIExporter.export(score);
-  if (!captured) throw new Error('the exporter never wrote a sequence');
-  return captured;
+async function exportSequence(score: Score): Promise<MidiExportSequence> {
+  return MIDIExporter.buildSequence(score);
 }
 
 describe('MIDI export of the mixer', () => {
-  beforeEach(() => {
-    captured = null;
-  });
-
   it('writes no controllers for a score nobody has mixed', async () => {
     expect((await exportSequence(makeDuet())).controlChanges).toEqual([]);
   });
@@ -198,5 +165,36 @@ describe('MIDI export of the mixer', () => {
     const diveCurve = perf.notes[1].events[0].pitchCurve ?? [];
     expect(diveCurve.length).toBeGreaterThan(1);
     expect(Math.min(...diveCurve.map((p) => p.cents))).toBeLessThanOrEqual(-400);
+  });
+
+  it('encodes valid SMF Type 1 binary bytes with header, conductor track, and part tracks', async () => {
+    const score = makeDuet();
+    const mixed = score.withMixer(
+      withMixerChannel(score.mixer, score.parts[1].id, { volume: 50 }),
+    ) as Score;
+
+    const bytes = await MIDIExporter.export(mixed);
+    // Header "MThd", length 6, format 1, 3 tracks (conductor + Flute + Cello), division 480
+    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe('MThd');
+    expect(bytes[7]).toBe(6);
+    expect((bytes[8] << 8) | bytes[9]).toBe(1);
+    expect((bytes[10] << 8) | bytes[11]).toBe(3);
+    expect((bytes[12] << 8) | bytes[13]).toBe(480);
+
+    // Count MTrk headers and verify End-of-Track marker at end
+    let mtrkCount = 0;
+
+    for (let i = 14; i <= bytes.length - 4; i++) {
+      if (
+        bytes[i] === 0x4d &&
+        bytes[i + 1] === 0x54 &&
+        bytes[i + 2] === 0x72 &&
+        bytes[i + 3] === 0x6b
+      ) {
+        mtrkCount++;
+      }
+    }
+    expect(mtrkCount).toBe(3);
+    expect(Array.from(bytes.slice(-3))).toEqual([0xff, 0x2f, 0x00]);
   });
 });

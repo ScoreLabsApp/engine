@@ -1,9 +1,17 @@
-import { Alert, Box, CssBaseline, Snackbar, ThemeProvider, createTheme } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  CssBaseline,
+  Snackbar,
+  ThemeProvider,
+  Typography,
+  createTheme,
+} from '@mui/material';
 import { Analytics } from '@vercel/analytics/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AudioPlayer } from '../audio/AudioPlayer';
-import { GuitarProParser } from '../importers/GuitarProParser';
 import { MusicXMLParser } from '../importers/MusicXMLParser';
 import { DEFAULT_LAYOUT_CONFIG, LayoutConfig } from '../layouts/LayoutConfig';
 import type { ScoreAnnotation } from '../layouts/LayoutConfig';
@@ -37,39 +45,29 @@ import {
 } from '../models/types';
 // Import sample score (fallback)
 import satbScoreData from '../score_examples/satb_chorale.json';
-import { AboutDialog } from './components/AboutDialog';
-import { ChordSheetDialog } from './components/ChordSheetDialog';
-import { InstrumentsDialog } from './components/InstrumentsDialog';
 import type { NotationMode } from './components/InstrumentsDialog';
-import { KidsComposerCanvas } from './components/KidsComposerCanvas';
 import { LoadingScreen } from './components/LoadingScreen';
-import { MixerDialog } from './components/MixerDialog';
-import { PdfExportDialog } from './components/PdfExportDialog';
 import { PhoneQuickEdits } from './components/PhoneQuickEdits';
-import { PianoRollCanvas } from './components/PianoRollCanvas';
 import { PremiumUpgradeDialog } from './components/PremiumUpgradeDialog';
 import { ScoreCanvas } from './components/ScoreCanvas';
-import { ScoreLayoutDialog } from './components/ScoreLayoutDialog';
-import { ScoreViewsDialog } from './components/ScoreViewsDialog';
 import { SmallScreenNotice } from './components/SmallScreenNotice';
 import { TransposeDialog } from './components/TransposeDialog';
-import { TuningDialog } from './components/TuningDialog';
 import { TurnInConfirmDialog } from './components/TurnInConfirmDialog';
 import { Language, LanguageProvider } from './contexts/LanguageContext';
 import { ShortcutsProvider } from './contexts/ShortcutsContext';
 import { WorkspaceProvider } from './contexts/WorkspaceContext';
-import { AudioExporter } from './exporters/AudioExporter';
 import { MusicXMLExporter } from './exporters/MusicXMLExporter';
 import { useHistory } from './hooks/useHistory';
-import { viewerTranslations } from './i18n/translations';
+import {
+  getViewerTranslations,
+  isViewerLanguage,
+  isViewerLanguageLoaded,
+  loadViewerLanguage,
+} from './i18n/languageLoader';
 import type { ReviewCallbacks } from './review/reviewModel';
 import { changedMeasureIndices } from './review/scoreDiff';
-import { AnalysisService } from './services/AnalysisService';
 import { HarmonyService } from './services/HarmonyService';
-import { MidiService } from './services/MidiService';
-import { Mp3Service } from './services/Mp3Service';
 import { MusicXMLService } from './services/MusicXMLService';
-import { PdfService } from './services/PdfService';
 import type { PdfExportOptions } from './services/PdfService';
 import { flushNoteEntryBatch, trackEditorAction, trackViewerEvent } from './services/analytics';
 import { configureDownloadTracking } from './services/downloadTracking';
@@ -95,6 +93,37 @@ import { keepIfShallowEqual } from './utils/sameState';
 import { resolveSourcePdfUrl } from './utils/sourcePdfUrl';
 import { isUserPremium } from './utils/tier';
 import { viewDisplayName } from './utils/viewNames';
+
+const AboutDialog = lazy(() =>
+  import('./components/AboutDialog').then((m) => ({ default: m.AboutDialog })),
+);
+const ChordSheetDialog = lazy(() =>
+  import('./components/ChordSheetDialog').then((m) => ({ default: m.ChordSheetDialog })),
+);
+const InstrumentsDialog = lazy(() =>
+  import('./components/InstrumentsDialog').then((m) => ({ default: m.InstrumentsDialog })),
+);
+const KidsComposerCanvas = lazy(() =>
+  import('./components/KidsComposerCanvas').then((m) => ({ default: m.KidsComposerCanvas })),
+);
+const MixerDialog = lazy(() =>
+  import('./components/MixerDialog').then((m) => ({ default: m.MixerDialog })),
+);
+const PdfExportDialog = lazy(() =>
+  import('./components/PdfExportDialog').then((m) => ({ default: m.PdfExportDialog })),
+);
+const PianoRollCanvas = lazy(() =>
+  import('./components/PianoRollCanvas').then((m) => ({ default: m.PianoRollCanvas })),
+);
+const ScoreLayoutDialog = lazy(() =>
+  import('./components/ScoreLayoutDialog').then((m) => ({ default: m.ScoreLayoutDialog })),
+);
+const ScoreViewsDialog = lazy(() =>
+  import('./components/ScoreViewsDialog').then((m) => ({ default: m.ScoreViewsDialog })),
+);
+const TuningDialog = lazy(() =>
+  import('./components/TuningDialog').then((m) => ({ default: m.TuningDialog })),
+);
 
 export interface AssignmentMetadata {
   submission_uuid: string;
@@ -124,9 +153,10 @@ const lightTheme = createTheme({
   palette: {
     mode: 'light',
     primary: {
-      main: '#33a854', // Google Green
+      main: '#237a3b', // Forest Green (WCAG AA ≥ 5.2:1 on light & with white text)
       light: '#47C76B', // Lighter green
-      dark: '#1e7e34', // Darker green
+      dark: '#1d6530', // Darker green
+      contrastText: '#ffffff',
     },
     secondary: {
       main: '#47C76B', // Light Green
@@ -138,7 +168,7 @@ const lightTheme = createTheme({
     },
     text: {
       primary: '#1e293b', // Slate 800 - dark for contrast
-      secondary: '#64748b', // Slate 500 - softer text
+      secondary: '#475569', // Slate 600 - WCAG AA ≥ 7:1 on light surfaces
     },
     divider: '#e2e8f0', // Slate 200 - very light dividers
   },
@@ -189,9 +219,10 @@ const darkTheme = createTheme({
   palette: {
     mode: 'dark',
     primary: {
-      main: '#33a854',
-      light: '#47C76B',
-      dark: '#1e7e34',
+      main: '#4ade80', // High-contrast green on dark surfaces (≥ 9.6:1)
+      light: '#86efac',
+      dark: '#237a3b',
+      contrastText: '#0f172a',
     },
     secondary: {
       main: '#47C76B',
@@ -209,6 +240,19 @@ const darkTheme = createTheme({
   typography: lightTheme.typography,
   components: {
     ...lightTheme.components,
+    MuiButton: {
+      ...lightTheme.components?.MuiButton,
+      styleOverrides: {
+        ...lightTheme.components?.MuiButton?.styleOverrides,
+        containedPrimary: {
+          backgroundColor: '#237a3b',
+          color: '#ffffff',
+          '&:hover': {
+            backgroundColor: '#1d6530',
+          },
+        },
+      },
+    },
     MuiAppBar: {
       styleOverrides: {
         root: {
@@ -243,7 +287,17 @@ export default function App() {
     historyStep,
   } = useHistory<Score>(() => Score.empty(), sameScoreContent);
 
-  const [zoomLevel, setZoomLevel] = useState(1);
+  const [zoomLevel, setZoomLevel] = useState(() => {
+    if (typeof window === 'undefined') return 1;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('fitWidth') !== 'true') return 1;
+    const vw = window.innerWidth;
+    if (vw <= 0) return 1;
+    const defaultPageWidth = DEFAULT_LAYOUT_CONFIG.pageWidth || 816;
+    const margin = vw < 600 ? 24 : 100;
+    const estimated = (vw - margin) / defaultPageWidth;
+    return Math.max(0.35, Math.min(1.5, estimated));
+  });
   const [transposeOpen, setTransposeOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [snackbar, setSnackbar] = useState<{
@@ -512,6 +566,8 @@ export default function App() {
     configureDownloadTracking({ apiUrl: activeApiUrl, session });
   }, [activeApiUrl, session]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
   const [isExporting, setIsExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState('');
   const [assignment, setAssignment] = useState<AssignmentMetadata | null>(null);
@@ -636,15 +692,15 @@ export default function App() {
     () => (new URLSearchParams(window.location.search).get('theme') as 'light' | 'dark') || 'light',
   );
   const [language] = useState<Language>(() => {
-    const urlLang = new URLSearchParams(window.location.search).get('language') as Language;
+    const urlLang = new URLSearchParams(window.location.search).get('language');
 
-    if (viewerTranslations[urlLang]) {
+    if (isViewerLanguage(urlLang)) {
       return urlLang;
     }
 
     // Fallback to browser language detection
-    const browserLang = navigator.language.split('-')[0] as Language;
-    return viewerTranslations[browserLang] ? browserLang : 'en';
+    const browserLang = navigator.language.split('-')[0];
+    return isViewerLanguage(browserLang) ? browserLang : 'en';
   });
   // `C D E` or `Do Re Mi`, from the reader's profile. `noteNameMode` is what the website sent
   // before this was split from the per-score "show names in noteheads" switch.
@@ -653,7 +709,22 @@ export default function App() {
     return parseNoteNameStyle(params.get('noteNameStyle') ?? params.get('noteNameMode'));
   });
 
-  const t = viewerTranslations[language];
+  const [t, setT] = useState(() => getViewerTranslations(language));
+
+  useEffect(() => {
+    if (isViewerLanguageLoaded(language)) {
+      setT(getViewerTranslations(language));
+      return;
+    }
+
+    let cancelled = false;
+    void loadViewerLanguage(language).then((loaded) => {
+      if (!cancelled) setT(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [language]);
 
   const [isDirty, setIsDirty] = useState(false);
   const [changeCount, setChangeCount] = useState(0);
@@ -982,8 +1053,12 @@ export default function App() {
           }
         } else {
           const buffer = await res.arrayBuffer();
-          const data = GuitarProParser.isGuitarProFile(scoreUrl.split('?')[0])
-            ? await new GuitarProParser().parseBinary(buffer)
+          const cleanUrlPath = scoreUrl.split('?')[0];
+          const isGuitarPro = /\.(gp|gp3|gp4|gp5|gpx)$/i.test(cleanUrlPath);
+          const data = isGuitarPro
+            ? await new (
+                await import('../importers/GuitarProParser')
+              ).GuitarProParser().parseBinary(buffer)
             : await new MusicXMLParser().parseBinary(buffer);
           let parsedScore = (Score.fromJSON(data) as Score).withAutoBeam() as Score;
           parsedScore = Score.autoFitNoteSize(parsedScore) as Score;
@@ -1197,10 +1272,19 @@ export default function App() {
 
         setActiveViewId(initialViewId);
         setInstrumentSettings(initialSettings);
+        setLoadError(false);
       } catch (err) {
         console.error('Failed to load score:', err);
-        // Fallback to empty score if we're not already trying to load it
-        if (finalUrl !== defaultNewScoreUrl) {
+        const hasExplicitScore = Boolean(params.get('score') || params.get('musicXml'));
+
+        if (hasExplicitScore) {
+          // Never silently substitute an empty "New Score" when a specific score failed to load.
+          setLoadError(true);
+          if (window.parent !== window) {
+            window.parent.postMessage({ type: 'SCORE_LOAD_ERROR' }, '*');
+          }
+        } else if (finalUrl !== defaultNewScoreUrl) {
+          // Fallback to empty score only when opened without a requested score
           console.log('Falling back to default new score...');
           loadScore(defaultNewScoreUrl);
         }
@@ -1209,11 +1293,12 @@ export default function App() {
       }
     };
 
+    setLoadError(false);
     loadScore(scoreUrl, !!musicXmlUrl && !params.get('score'));
     // `jwtToken` and `activeApiUrl` are intentionally dependencies: the fetch must not run
     // before the handshake resolves, and must re-run with the bearer token — and against the
     // embedder's API — once it does.
-  }, [resetScore, authSettled, session, activeApiUrl]);
+  }, [resetScore, authSettled, session, activeApiUrl, reloadToken]);
 
   // Sync layoutConfig from score when it loads
   useEffect(() => {
@@ -2386,6 +2471,7 @@ export default function App() {
       await new Promise((resolve) => setTimeout(resolve, 200));
 
       try {
+        const { PdfService } = await import('./services/PdfService');
         await PdfService.exportSelection(
           score,
           {
@@ -2433,6 +2519,7 @@ export default function App() {
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     try {
+      const { PdfService } = await import('./services/PdfService');
       await PdfService.download(
         score,
         {
@@ -2473,6 +2560,7 @@ export default function App() {
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     try {
+      const { PdfService } = await import('./services/PdfService');
       await PdfService.print(
         score,
         {
@@ -2514,6 +2602,7 @@ export default function App() {
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     try {
+      const { MidiService } = await import('./services/MidiService');
       await MidiService.download(score);
     } catch (err) {
       console.error('Failed to export MIDI:', err);
@@ -2544,6 +2633,7 @@ export default function App() {
       await durationProbe.prepare(score, playbackSpeed);
       const durationSeconds = durationProbe.getTotalDuration();
 
+      const { AudioExporter } = await import('./exporters/AudioExporter');
       const blob = await AudioExporter.exportMP3(score, playbackSpeed, {
         reverbLevel,
         playbackEngine,
@@ -2565,6 +2655,7 @@ export default function App() {
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     try {
+      const { Mp3Service } = await import('./services/Mp3Service');
       await Mp3Service.download(score, playbackSpeed, {
         reverbLevel,
         playbackEngine,
@@ -2861,6 +2952,28 @@ export default function App() {
         if (theme === 'light' || theme === 'dark') {
           setThemeMode(theme);
         }
+      } else if (event.data?.type === 'LOAD_MUSICXML') {
+        const xml = event.data.xml;
+
+        if (typeof xml === 'string' && xml.trim().length > 0) {
+          handleStop();
+          const encoded = new TextEncoder().encode(xml);
+          new MusicXMLParser()
+            .parseBinary(encoded.buffer)
+            .then((parsed) => {
+              setScore(Score.fromJSON(parsed));
+              setIsDirty(false);
+              if (window.parent !== window) {
+                window.parent.postMessage({ type: 'SCORE_MUSICXML_LOADED' }, '*');
+              }
+            })
+            .catch((err: unknown) => {
+              console.error('Failed to parse MusicXML from parent message:', err);
+              if (window.parent !== window) {
+                window.parent.postMessage({ type: 'SCORE_LOAD_ERROR' }, '*');
+              }
+            });
+        }
       } else if (event.data?.type === 'SCORELABS_PENCIL_UNDO') {
         undo();
       }
@@ -2873,7 +2986,7 @@ export default function App() {
       window.removeEventListener('message', handleMessage);
       window.removeEventListener('scorelabs:pencil-undo', handlePencilUndoEvent);
     };
-  }, [handleSave, isPlaying, isPaused, handlePlay, handlePause, handleStop, undo]);
+  }, [handleSave, isPlaying, isPaused, handlePlay, handlePause, handleStop, undo, setScore]);
 
   return (
     <LanguageProvider language={language} noteNameStyle={noteNameStyle}>
@@ -2914,17 +3027,60 @@ export default function App() {
                     }}
                   />
                 )}
-                {score.layoutConfig?.scoreType === 'kids' ? (
-                  <KidsComposerCanvas
-                    score={score}
-                    onUpdateScore={handleUpdateScore}
-                    onPlay={handlePlay}
-                    onUndo={undo}
-                    audioPlayer={audioPlayer}
-                    isPlaying={isPlaying}
-                  />
+                {loadError && !isLoading ? (
+                  <Box
+                    sx={{
+                      flex: 1,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'flex-start',
+                      pt: { xs: 10, md: 16 },
+                      px: 3,
+                      textAlign: 'center',
+                      gap: 1.5,
+                      bgcolor: 'background.default',
+                    }}
+                  >
+                    <Typography variant="h6" sx={{ fontWeight: 700, color: 'text.primary' }}>
+                      {t.errorLoadingScore || "We couldn't load this score"}
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: 'text.secondary', maxWidth: 380 }}>
+                      {t.errorLoadingScoreHint || 'Check your connection and try again.'}
+                    </Typography>
+                    <Button
+                      variant="contained"
+                      onClick={() => {
+                        setIsLoading(true);
+                        setLoadError(false);
+                        setReloadToken((n) => n + 1);
+                      }}
+                      sx={{
+                        mt: 1,
+                        minHeight: 44,
+                        px: 3,
+                        textTransform: 'none',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {t.tryAgain || 'Try again'}
+                    </Button>
+                  </Box>
+                ) : score.layoutConfig?.scoreType === 'kids' ? (
+                  <Suspense fallback={null}>
+                    <KidsComposerCanvas
+                      score={score}
+                      onUpdateScore={handleUpdateScore}
+                      onPlay={handlePlay}
+                      onUndo={undo}
+                      audioPlayer={audioPlayer}
+                      isPlaying={isPlaying}
+                    />
+                  </Suspense>
                 ) : viewMode === ViewMode.PianoRoll ? (
-                  <PianoRollCanvas score={score} playbackBeat={-1} />
+                  <Suspense fallback={null}>
+                    <PianoRollCanvas score={score} playbackBeat={-1} />
+                  </Suspense>
                 ) : (
                   <ScoreCanvas
                     sourcePdfUrl={sourcePdfUrl}
@@ -3025,9 +3181,10 @@ export default function App() {
                       );
                       return HarmonyService.infill(score, minM, maxM);
                     }}
-                    onChordify={(score) =>
-                      AnalysisService.chordify(score, embedAuth?.jwtToken ?? null)
-                    }
+                    onChordify={async (score) => {
+                      const { AnalysisService } = await import('./services/AnalysisService');
+                      return AnalysisService.chordify(score, embedAuth?.jwtToken ?? null);
+                    }}
                     theme={themeMode}
                     isAnnotationMode={isAnnotationMode}
                     isMarkupTask={isMarkupTask}
@@ -3050,117 +3207,133 @@ export default function App() {
                 currentKeyFifths={score.keySignature.fifths}
               />
 
-              <ScoreLayoutDialog
-                open={scoreLayoutOpen}
-                onClose={() => {
-                  setPreviewLayoutConfig(null);
-                  setScoreLayoutOpen(false);
-                }}
-                config={
-                  layoutEditScope === 'score' && activeViewId !== SCORE_VIEW_ID
-                    ? layoutConfig
-                    : effectiveLayoutConfig
-                }
-                onSave={handleLayoutSave}
-                onPreview={setPreviewLayoutConfig}
-                initialTab={scoreLayoutInitialTab}
-                editScope={{
-                  viewId: activeViewId,
-                  viewName: activeViewName,
-                  scope: activeViewId === SCORE_VIEW_ID ? 'score' : layoutEditScope,
-                  onScopeChange: (scope) => {
-                    setLayoutEditScope(scope);
-                    setPreviewLayoutConfig(null);
-                  },
-                  noteSizeMode: activeNoteSizeMode,
-                  onNoteSizeModeChange: handleNoteSizeModeChange,
-                  onResetView: () => {
-                    handleResetView(activeViewId);
-                    setPreviewLayoutConfig(null);
-                  },
-                  hasOverrides: viewHasOverrides(activeView),
-                }}
-              />
+              <Suspense fallback={null}>
+                {scoreLayoutOpen && (
+                  <ScoreLayoutDialog
+                    open={scoreLayoutOpen}
+                    onClose={() => {
+                      setPreviewLayoutConfig(null);
+                      setScoreLayoutOpen(false);
+                    }}
+                    config={
+                      layoutEditScope === 'score' && activeViewId !== SCORE_VIEW_ID
+                        ? layoutConfig
+                        : effectiveLayoutConfig
+                    }
+                    onSave={handleLayoutSave}
+                    onPreview={setPreviewLayoutConfig}
+                    initialTab={scoreLayoutInitialTab}
+                    editScope={{
+                      viewId: activeViewId,
+                      viewName: activeViewName,
+                      scope: activeViewId === SCORE_VIEW_ID ? 'score' : layoutEditScope,
+                      onScopeChange: (scope) => {
+                        setLayoutEditScope(scope);
+                        setPreviewLayoutConfig(null);
+                      },
+                      noteSizeMode: activeNoteSizeMode,
+                      onNoteSizeModeChange: handleNoteSizeModeChange,
+                      onResetView: () => {
+                        handleResetView(activeViewId);
+                        setPreviewLayoutConfig(null);
+                      },
+                      hasOverrides: viewHasOverrides(activeView),
+                    }}
+                  />
+                )}
 
-              <ScoreViewsDialog
-                open={viewsDialogOpen}
-                onClose={() => setViewsDialogOpen(false)}
-                score={score}
-                activeViewId={activeViewId}
-                onSaveGroups={handleSaveGroups}
-                onSelectView={handleSelectView}
-              />
+                {viewsDialogOpen && (
+                  <ScoreViewsDialog
+                    open={viewsDialogOpen}
+                    onClose={() => setViewsDialogOpen(false)}
+                    score={score}
+                    activeViewId={activeViewId}
+                    onSaveGroups={handleSaveGroups}
+                    onSelectView={handleSelectView}
+                  />
+                )}
 
-              <MixerDialog
-                open={mixerOpen}
-                onClose={() => setMixerOpen(false)}
-                score={score}
-                onChannelChange={handleMixerChannelChange}
-                onSolo={handleSoloPart}
-                onMasterChange={handleMixerMasterChange}
-                onReset={handleResetMix}
-              />
+                {mixerOpen && (
+                  <MixerDialog
+                    open={mixerOpen}
+                    onClose={() => setMixerOpen(false)}
+                    score={score}
+                    onChannelChange={handleMixerChannelChange}
+                    onSolo={handleSoloPart}
+                    onMasterChange={handleMixerMasterChange}
+                    onReset={handleResetMix}
+                  />
+                )}
 
-              <InstrumentsDialog
-                open={instrumentsOpen}
-                onClose={() => setInstrumentsOpen(false)}
-                score={score}
-                instrumentSettings={mixedInstrumentSettings}
-                onToggleVisibility={handleToggleVisibility}
-                onVolumeChange={handleVolumeChange}
-                onStaffChange={handleStaffChange}
-                onStaffSizeChange={handleStaffSizeChange}
-                onStaffGroupsChange={handleStaffGroupsChange}
-                onOpenTuning={(partIndex, staffIndex) => setTuningTarget({ partIndex, staffIndex })}
-                onNotationModeChange={handleNotationModeChange}
-                onInstrumentChange={handleInstrumentChange}
-                onAddInstrument={handleAddInstrument}
-                onDeleteInstrument={handleDeleteInstrument}
-                onReorderInstruments={handleReorderInstruments}
-                onRenamePart={handleRenamePart}
-                onRenameAbbreviation={handleRenameAbbreviation}
-                layoutConfig={layoutConfig}
-                setLayoutConfig={setLayoutConfig}
-                isEditMode={isEditMode}
-                onSave={saveHandler}
-                canSave={isDirty}
-                userTier={userTier}
-                onUpgrade={triggerUpgrade}
-              />
+                {instrumentsOpen && (
+                  <InstrumentsDialog
+                    open={instrumentsOpen}
+                    onClose={() => setInstrumentsOpen(false)}
+                    score={score}
+                    instrumentSettings={mixedInstrumentSettings}
+                    onToggleVisibility={handleToggleVisibility}
+                    onVolumeChange={handleVolumeChange}
+                    onStaffChange={handleStaffChange}
+                    onStaffSizeChange={handleStaffSizeChange}
+                    onStaffGroupsChange={handleStaffGroupsChange}
+                    onOpenTuning={(partIndex, staffIndex) =>
+                      setTuningTarget({ partIndex, staffIndex })
+                    }
+                    onNotationModeChange={handleNotationModeChange}
+                    onInstrumentChange={handleInstrumentChange}
+                    onAddInstrument={handleAddInstrument}
+                    onDeleteInstrument={handleDeleteInstrument}
+                    onReorderInstruments={handleReorderInstruments}
+                    onRenamePart={handleRenamePart}
+                    onRenameAbbreviation={handleRenameAbbreviation}
+                    layoutConfig={layoutConfig}
+                    setLayoutConfig={setLayoutConfig}
+                    isEditMode={isEditMode}
+                    onSave={saveHandler}
+                    canSave={isDirty}
+                    userTier={userTier}
+                    onUpgrade={triggerUpgrade}
+                  />
+                )}
 
-              {tuningTarget && tuningStaff && (
-                <TuningDialog
-                  open
-                  onClose={() => setTuningTarget(null)}
-                  currentStrings={tuningStaff.getTuning().strings}
-                  currentCapo={tuningStaff.capo ?? 0}
-                  onSave={(strings, capo) => {
-                    handleStaffChange(tuningTarget.partIndex, tuningTarget.staffIndex, {
-                      tuning: strings.map((midiNumber) => ({ midiNumber })),
-                      capo,
-                    });
-                  }}
-                />
-              )}
+                {tuningTarget && tuningStaff && (
+                  <TuningDialog
+                    open
+                    onClose={() => setTuningTarget(null)}
+                    currentStrings={tuningStaff.getTuning().strings}
+                    currentCapo={tuningStaff.capo ?? 0}
+                    onSave={(strings, capo) => {
+                      handleStaffChange(tuningTarget.partIndex, tuningTarget.staffIndex, {
+                        tuning: strings.map((midiNumber) => ({ midiNumber })),
+                        capo,
+                      });
+                    }}
+                  />
+                )}
 
-              <ChordSheetDialog
-                open={chordSheetOpen}
-                onClose={() => setChordSheetOpen(false)}
-                onImport={(imported) => {
-                  setScore(imported);
-                  setIsDirty(true);
-                }}
-              />
+                {chordSheetOpen && (
+                  <ChordSheetDialog
+                    open={chordSheetOpen}
+                    onClose={() => setChordSheetOpen(false)}
+                    onImport={(imported) => {
+                      setScore(imported);
+                      setIsDirty(true);
+                    }}
+                  />
+                )}
 
-              <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
+                {aboutOpen && <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />}
 
-              <PdfExportDialog
-                open={pdfExportOpen}
-                onClose={() => setPdfExportOpen(false)}
-                score={score}
-                activeViewId={activeViewId}
-                onExport={handleExecutePdfExport}
-              />
+                {pdfExportOpen && (
+                  <PdfExportDialog
+                    open={pdfExportOpen}
+                    onClose={() => setPdfExportOpen(false)}
+                    score={score}
+                    activeViewId={activeViewId}
+                    onExport={handleExecutePdfExport}
+                  />
+                )}
+              </Suspense>
 
               <PremiumUpgradeDialog
                 open={upgradeOpen}

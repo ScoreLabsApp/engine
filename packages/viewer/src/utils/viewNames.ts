@@ -1,8 +1,8 @@
 import { InstrumentFamily, ScoreView } from '@scorelabs/core';
 
-import { viewerTranslations } from '../i18n/translations';
+import type { ViewerTranslationKey } from '../i18n/translations/en';
 
-type Translations = (typeof viewerTranslations)['en'];
+type Translations = ViewerTranslationKey;
 
 /** The id `Score.defaultGroupViews` gives a family group. */
 const FAMILY_VIEW_PREFIX = 'family-';

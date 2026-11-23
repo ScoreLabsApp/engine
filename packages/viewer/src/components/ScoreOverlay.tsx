@@ -1879,9 +1879,144 @@ export const ScoreOverlay: React.FC<ScoreOverlayProps> = ({
     const blinks = isEditMode && !isEngraveMode && selection.length > 0 && !isFullMeasureSelection;
     let blinkTimer: number | undefined;
 
+    const cursorOnly =
+      animates &&
+      selection.length === 0 &&
+      !followerState &&
+      !dragStart &&
+      !isEngraveMode &&
+      !hoveredMeasure &&
+      !selectedRoadmap &&
+      !hoveredRoadmap &&
+      !ghostNote &&
+      !dropTarget &&
+      !(hoveredMarkingBoxes && hoveredMarkingBoxes.length > 0) &&
+      !(selectedMarkingBoxes && selectedMarkingBoxes.length > 0) &&
+      !markingDrag &&
+      !markingDropPreview &&
+      !(spanGuides && spanGuides.length > 0) &&
+      !spanHandles;
+
+    const computePlaybackCursor = (): { x: number; top: number; bottom: number } | null => {
+      if (!isPlaying || !audioPlayer) return null;
+      const timings = audioPlayer.getMeasureTimings();
+      if (timings.length === 0) return null;
+
+      const latencyOffset = audioPlayer.getVisualLatencyOffset?.() ?? VISUAL_LATENCY_OFFSET;
+      const time = Math.max(0, audioPlayer.getCurrentTime() - latencyOffset);
+      const currentStartMeasure = timings[0].measureIndex;
+
+      if (lastStartMeasureRef.current !== currentStartMeasure) {
+        lastStartMeasureRef.current = currentStartMeasure;
+        timingIndexRef.current = 0;
+      }
+
+      let timingIdx = Math.min(Math.max(timingIndexRef.current, 0), timings.length - 1);
+
+      if (time < timings[0].startTime) {
+        timingIdx = 0;
+      } else if (
+        time >=
+        timings[timings.length - 1].startTime + timings[timings.length - 1].duration
+      ) {
+        timingIdx = timings.length - 1;
+      } else {
+        while (
+          timingIdx < timings.length - 1 &&
+          time >= timings[timingIdx].startTime + timings[timingIdx].duration
+        ) {
+          timingIdx += 1;
+        }
+        while (timingIdx > 0 && time < timings[timingIdx].startTime) {
+          timingIdx -= 1;
+        }
+      }
+
+      timingIndexRef.current = timingIdx;
+      const activeMeasureTiming = timings[timingIdx];
+      if (!activeMeasureTiming) return null;
+
+      const targetPage = measureToPageMap.get(activeMeasureTiming.measureIndex);
+      if (targetPage !== currentPage) return null;
+
+      if (activeMeasureTiming.measureIndex !== lastReportedMeasureIndexRef.current) {
+        lastReportedMeasureIndexRef.current = activeMeasureTiming.measureIndex;
+        const systemKey = pageMeasureSystemKey.get(activeMeasureTiming.measureIndex) || null;
+
+        if (systemKey !== lastReportedSystemKeyRef.current) {
+          lastReportedSystemKeyRef.current = systemKey;
+          onMeasureChange?.(activeMeasureTiming.measureIndex);
+        }
+      }
+
+      const geometry = pageMeasureGeometry.get(activeMeasureTiming.measureIndex);
+      if (!geometry) return null;
+
+      const nextTiming = timings[timingIdx + 1];
+      const x = playbackCursorX(
+        geometry,
+        activeMeasureTiming,
+        time,
+        nextTiming && pageMeasureGeometry.get(nextTiming.measureIndex),
+      );
+
+      return { x, top: geometry.top, bottom: geometry.bottom };
+    };
+
+    const prevCursorByTile: ({ x: number; top: number; bottom: number } | null)[] =
+      tileContexts.map(() => null);
+    let hadFullDraw = false;
+
     const draw = () => {
-      for (const { ctx, tile, dpr } of tileContexts) {
-        drawTile(ctx, tile, dpr);
+      if (animates && hadFullDraw) {
+        const cursor = computePlaybackCursor();
+
+        for (let i = 0; i < tileContexts.length; i++) {
+          const { ctx, tile, dpr } = tileContexts[i];
+          const prev = prevCursorByTile[i];
+          const intersects =
+            cursor !== null && cursor.bottom >= tile.y && cursor.top <= tile.y + tile.height;
+
+          if (!prev && !intersects) continue;
+
+          if (cursorOnly) {
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            if (tile.x !== 0 || tile.y !== 0) {
+              ctx.translate(-tile.x, -tile.y);
+            }
+            if (prev) {
+              ctx.clearRect(prev.x - 4, prev.top - 2, 8, prev.bottom - prev.top + 4);
+            }
+            if (intersects && cursor) {
+              ctx.beginPath();
+              ctx.moveTo(cursor.x, cursor.top);
+              ctx.lineTo(cursor.x, cursor.bottom);
+              ctx.strokeStyle = '#33a854';
+              ctx.lineWidth = 2;
+              ctx.stroke();
+              prevCursorByTile[i] = cursor;
+            } else {
+              prevCursorByTile[i] = null;
+            }
+            ctx.restore();
+          } else {
+            drawTile(ctx, tile, dpr);
+            prevCursorByTile[i] = intersects ? cursor : null;
+          }
+        }
+      } else {
+        const cursor = animates ? computePlaybackCursor() : null;
+
+        for (let i = 0; i < tileContexts.length; i++) {
+          const { ctx, tile, dpr } = tileContexts[i];
+          drawTile(ctx, tile, dpr);
+          prevCursorByTile[i] =
+            cursor !== null && cursor.bottom >= tile.y && cursor.top <= tile.y + tile.height
+              ? cursor
+              : null;
+        }
+        hadFullDraw = true;
       }
 
       if (animates) {
@@ -1907,6 +2042,8 @@ export const ScoreOverlay: React.FC<ScoreOverlayProps> = ({
       window.clearTimeout(scrollTimer);
       scrollTimer = window.setTimeout(() => {
         sizeTiles();
+        hadFullDraw = false;
+        prevCursorByTile.fill(null);
         if (!animates) for (const { ctx, tile, dpr } of tileContexts) drawTile(ctx, tile, dpr);
       }, 120);
     };

@@ -67,6 +67,7 @@ import premiumFeatures from '../config/premium_features.json';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { trackDownload } from '../services/downloadTracking';
+import { formatPartLabels } from '../utils/partLabels';
 import { usePremiumFeatures } from '../utils/tier';
 import { viewDisplayName } from '../utils/viewNames';
 import { MountWhileOpen } from './MountWhileOpen';
@@ -176,176 +177,233 @@ export const PremiumBadge = ({
 
 export type { NoteDuration };
 
-export const PlaybackTimeline = ({
-  currentTime = 0,
-  duration = 0,
-  onSeek,
-  trackedNotes,
-}: {
-  currentTime?: number;
-  duration?: number;
-  onSeek?: (time: number) => void;
-  trackedNotes?: TrackedNote[];
-}) => {
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const [trackWidth, setTrackWidth] = React.useState<number>(() =>
-    typeof window !== 'undefined' ? Math.max(120, window.innerWidth - 152) : 600,
-  );
+const formatTimelineSeconds = (seconds: number) => {
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+};
 
-  React.useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const updateWidth = () => {
-      if (el.clientWidth > 0) setTrackWidth(el.clientWidth);
+export const PlaybackTimeline = React.memo(
+  ({
+    currentTime = 0,
+    subscribePlaybackTime,
+    duration = 0,
+    onSeek,
+    trackedNotes,
+  }: {
+    currentTime?: number;
+    subscribePlaybackTime?: (listener: (time: number) => void) => () => void;
+    duration?: number;
+    onSeek?: (time: number) => void;
+    trackedNotes?: TrackedNote[];
+  }) => {
+    const containerRef = React.useRef<HTMLDivElement>(null);
+    const timeLabelRef = React.useRef<HTMLSpanElement>(null);
+    const progressFillRef = React.useRef<HTMLDivElement>(null);
+    const playheadRef = React.useRef<HTMLDivElement>(null);
+    const lastDisplayedSecRef = React.useRef<number>(Math.floor(currentTime));
+    const [trackWidth, setTrackWidth] = React.useState<number>(() =>
+      typeof window !== 'undefined' ? Math.max(120, window.innerWidth - 152) : 600,
+    );
+
+    React.useEffect(() => {
+      const el = containerRef.current;
+      if (!el) return;
+      const updateWidth = () => {
+        if (el.clientWidth > 0) setTrackWidth(el.clientWidth);
+      };
+      updateWidth();
+      if (typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(updateWidth);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }, []);
+
+    // Update the playhead, progress fill, and time label directly on DOM refs during playback
+    // so 60 FPS updates never re-render ScoreCanvas, NoteInputToolbar, or the 240 waveform bars.
+    React.useEffect(() => {
+      if (!subscribePlaybackTime) return;
+      const safeDuration = duration || 1;
+      return subscribePlaybackTime((time) => {
+        const ratio = Math.max(0, Math.min(1, time / safeDuration));
+
+        if (progressFillRef.current) {
+          progressFillRef.current.style.transform = `scaleX(${ratio})`;
+        }
+        if (playheadRef.current) {
+          playheadRef.current.style.left = `${ratio * 100}%`;
+        }
+
+        const wholeSec = Math.floor(time);
+
+        if (wholeSec !== lastDisplayedSecRef.current) {
+          lastDisplayedSecRef.current = wholeSec;
+          if (timeLabelRef.current) {
+            timeLabelRef.current.textContent = formatTimelineSeconds(time);
+          }
+        }
+      });
+    }, [subscribePlaybackTime, duration]);
+
+    const handleClick = (e: React.MouseEvent) => {
+      if (!containerRef.current || !duration || duration <= 0) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const percentage = Math.max(0, Math.min(1, x / rect.width));
+      onSeek?.(percentage * duration);
     };
-    updateWidth();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(updateWidth);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
-
-  const handleClick = (e: React.MouseEvent) => {
-    if (!containerRef.current || !duration || duration <= 0) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const percentage = Math.max(0, Math.min(1, x / rect.width));
-    onSeek?.(percentage * duration);
-  };
-
-  const waveform = React.useMemo(() => {
-    if (!trackedNotes || trackedNotes.length === 0 || !duration || duration <= 0) return null;
-    // Scale bar count with available track width (~2px bar + 1px gap = 3px per bin) so
-    // narrow phone viewports (~210-250px) don't collapse 250 bars to 0px width under gap: 1px.
-    const resolution = Math.max(44, Math.min(240, Math.floor(Math.max(120, trackWidth - 16) / 3)));
-    const bins = new Array<number>(resolution).fill(0);
-    trackedNotes.forEach((n) => {
-      const startBin = Math.max(0, Math.floor((n.startTimeSec / duration) * resolution));
-      const endBin = Math.min(
-        resolution - 1,
-        Math.floor(((n.startTimeSec + n.durationMs / 1000) / duration) * resolution),
+    const waveform = React.useMemo(() => {
+      if (!trackedNotes || trackedNotes.length === 0 || !duration || duration <= 0) return null;
+      // Scale bar count with available track width (~2px bar + 1px gap = 3px per bin) so
+      // narrow phone viewports (~210-250px) don't collapse 250 bars to 0px width under gap: 1px.
+      const resolution = Math.max(
+        44,
+        Math.min(240, Math.floor(Math.max(120, trackWidth - 16) / 3)),
       );
+      const bins = new Array<number>(resolution).fill(0);
+      trackedNotes.forEach((n) => {
+        const startBin = Math.max(0, Math.floor((n.startTimeSec / duration) * resolution));
+        const endBin = Math.min(
+          resolution - 1,
+          Math.floor(((n.startTimeSec + n.durationMs / 1000) / duration) * resolution),
+        );
 
-      for (let i = startBin; i <= endBin; i++) {
-        // Use velocity and duration to weight the "power" of the note in this bin
-        bins[i] += n.velocity || 0.7;
-      }
-    });
-    const max = Math.max(...bins, 1);
-    return bins.map((v) => v / max);
-  }, [trackedNotes, duration, trackWidth]);
+        for (let i = startBin; i <= endBin; i++) {
+          // Use velocity and duration to weight the "power" of the note in this bin
+          bins[i] += n.velocity || 0.7;
+        }
+      });
+      const max = Math.max(...bins, 1);
+      return bins.map((v) => v / max);
+    }, [trackedNotes, duration, trackWidth]);
 
-  return (
-    <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 2, px: 2, height: '100%' }}>
-      <Typography
-        variant="caption"
-        sx={{ minWidth: 40, fontWeight: 700, color: 'text.secondary', fontFamily: 'monospace' }}
-      >
-        {formatTime(currentTime)}
-      </Typography>
+    const initialRatio = Math.max(0, Math.min(1, currentTime / (duration || 1)));
 
+    return (
       <Box
-        ref={containerRef}
-        onClick={handleClick}
         sx={{
-          flex: 1,
-          height: BUTTON_HEIGHT,
-          bgcolor: 'rgba(0,0,0,0.03)',
-          borderRadius: '4px',
-          position: 'relative',
-          cursor: 'pointer',
-          overflow: 'hidden',
+          flex: { xs: '1 1 100%', sm: 1 },
+          order: { xs: 10, sm: 0 },
           display: 'flex',
           alignItems: 'center',
-          border: '1px solid',
-          borderColor: 'divider',
-          '&:hover': {
-            bgcolor: 'rgba(51, 168, 84, 0.04)',
-            borderColor: 'rgba(51, 168, 84, 0.2)',
-          },
+          gap: { xs: 1, sm: 2 },
+          px: { xs: 0.5, sm: 2 },
+          py: { xs: 0.5, sm: 0 },
+          height: { xs: 'auto', sm: '100%' },
+          minWidth: 0,
         }}
       >
-        {/* Waveform */}
-        {waveform && (
-          <Box
-            sx={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '1px',
-              px: 1,
-              opacity: 0.32,
-            }}
-          >
-            {waveform.map((v, i) => (
-              <Box
-                key={i}
-                sx={{
-                  flex: 1,
-                  minWidth: '1px',
-                  height: `${Math.max(12, v * 100)}%`,
-                  bgcolor: 'primary.main',
-                  borderRadius: '1px',
-                }}
-              />
-            ))}
-          </Box>
-        )}
+        <Typography
+          ref={timeLabelRef}
+          variant="caption"
+          sx={{ minWidth: 40, fontWeight: 700, color: 'text.secondary', fontFamily: 'monospace' }}
+        >
+          {formatTimelineSeconds(currentTime)}
+        </Typography>
 
-        {/* Progress Fill */}
         <Box
+          ref={containerRef}
+          onClick={handleClick}
           sx={{
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: `${(currentTime / (duration || 1)) * 100}%`,
-            bgcolor: 'primary.main',
-            opacity: 0.08,
-          }}
-        />
-
-        {/* Playhead */}
-        <Box
-          sx={{
-            position: 'absolute',
-            left: `${(currentTime / (duration || 1)) * 100}%`,
-            top: 0,
-            bottom: 0,
-            width: 2,
-            bgcolor: 'primary.main',
-            boxShadow: '0 0 8px rgba(51, 168, 84, 0.5)',
-            zIndex: 1,
-            '&::after': {
-              content: '""',
-              position: 'absolute',
-              top: -4,
-              left: -4,
-              width: 10,
-              height: 10,
-              bgcolor: 'primary.main',
-              borderRadius: '50%',
+            flex: 1,
+            height: BUTTON_HEIGHT,
+            bgcolor: 'rgba(0,0,0,0.03)',
+            borderRadius: '4px',
+            position: 'relative',
+            cursor: 'pointer',
+            overflow: 'hidden',
+            display: 'flex',
+            alignItems: 'center',
+            border: '1px solid',
+            borderColor: 'divider',
+            '&:hover': {
+              bgcolor: 'rgba(51, 168, 84, 0.04)',
+              borderColor: 'rgba(51, 168, 84, 0.2)',
             },
           }}
-        />
-      </Box>
+        >
+          {/* Waveform */}
+          {waveform && (
+            <Box
+              sx={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '1px',
+                px: 1,
+                opacity: 0.32,
+                color: 'primary.main',
+              }}
+            >
+              {waveform.map((v, i) => (
+                <div
+                  key={i}
+                  style={{
+                    flex: 1,
+                    minWidth: '1px',
+                    height: `${Math.max(12, v * 100)}%`,
+                    backgroundColor: 'currentColor',
+                    borderRadius: '1px',
+                  }}
+                />
+              ))}
+            </Box>
+          )}
 
-      <Typography
-        variant="caption"
-        sx={{ minWidth: 40, fontWeight: 700, color: 'text.secondary', fontFamily: 'monospace' }}
-      >
-        {formatTime(duration)}
-      </Typography>
-    </Box>
-  );
-};
+          {/* Progress Fill */}
+          <Box
+            ref={progressFillRef}
+            sx={{
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: '100%',
+              transformOrigin: 'left center',
+              bgcolor: 'primary.main',
+              opacity: 0.08,
+            }}
+            style={{ transform: `scaleX(${initialRatio})` }}
+          />
+
+          {/* Playhead */}
+          <Box
+            ref={playheadRef}
+            sx={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              width: 2,
+              bgcolor: 'primary.main',
+              boxShadow: '0 0 8px rgba(51, 168, 84, 0.5)',
+              zIndex: 1,
+              '&::after': {
+                content: '""',
+                position: 'absolute',
+                top: -4,
+                left: -4,
+                width: 10,
+                height: 10,
+                bgcolor: 'primary.main',
+                borderRadius: '50%',
+              },
+            }}
+            style={{ left: `${initialRatio * 100}%` }}
+          />
+        </Box>
+
+        <Typography
+          variant="caption"
+          sx={{ minWidth: 40, fontWeight: 700, color: 'text.secondary', fontFamily: 'monospace' }}
+        >
+          {formatTimelineSeconds(duration)}
+        </Typography>
+      </Box>
+    );
+  },
+);
 
 // NoteInputToolbarProps moved to ./Toolbar/NoteInputToolbarProps.ts
 
@@ -670,6 +728,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
     ignoreOctaves,
     onIgnoreOctavesToggle,
     playbackTime,
+    subscribePlaybackTime,
     totalDuration,
     onSeek,
     trackedNotes,
@@ -1643,7 +1702,9 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                 <HeroIcon icon={Check} sx={{ fontSize: 16 }} />
               </Box>
               <Typography variant="body2" fontWeight={isActive ? 700 : 400} sx={{ flex: 1 }}>
-                {part.name || `${t.part || 'Part'} ${idx + 1}`}
+                {formatPartLabels(props.score?.parts || [], t.part || 'Part')[idx] ||
+                  part.name ||
+                  `${t.part || 'Part'} ${idx + 1}`}
               </Typography>
               {isActive && (
                 <ViewSizeChip label={formatNoteSize(props.layoutConfig?.staffLineSpacing)} />
@@ -2895,6 +2956,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                 }}
               >
                 <Tooltip
+                  disableTouchListener
                   title={
                     isPlaying
                       ? 'Pause'
@@ -2933,7 +2995,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                   </IconButton>
                 </Tooltip>
                 {(isPlaying || isPaused) && (
-                  <Tooltip title={t.stopTooltip}>
+                  <Tooltip title={t.stopTooltip} disableTouchListener>
                     <IconButton
                       size="small"
                       onClick={() => onStop?.()}
@@ -3057,6 +3119,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
           {isPlaying || isPaused ? (
             <PlaybackTimeline
               currentTime={playbackTime}
+              subscribePlaybackTime={subscribePlaybackTime}
               duration={totalDuration}
               onSeek={onSeek}
               trackedNotes={trackedNotes}

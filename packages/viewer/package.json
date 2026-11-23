@@ -45,7 +45,8 @@
     "bench:musicxml": "MUSICXML_BENCH=1 vitest run bench/musicxml.bench.test.ts",
     "bench:follower": "FOLLOWER_BENCH=1 vitest run bench/follower.bench.test.ts",
     "bench:edit": "tsx scripts/bench-edit.ts",
-    "bench:interaction": "tsx scripts/bench-interaction.ts"
+    "bench:interaction": "tsx scripts/bench-interaction.ts",
+    "bench:bundle": "tsx scripts/bench-bundle.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",

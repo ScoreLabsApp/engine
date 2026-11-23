@@ -16,13 +16,18 @@ import {
   useTheme,
 } from '@mui/material';
 /* eslint-disable react-refresh/only-export-components */
-import * as pdfjsLib from 'pdfjs-dist';
+import type * as pdfjsLib from 'pdfjs-dist';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useTranslation } from '../contexts/LanguageContext';
 
-if (typeof window !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+async function loadPdfJs(): Promise<typeof pdfjsLib> {
+  const mod = await import('pdfjs-dist');
+
+  if (typeof window !== 'undefined' && !mod.GlobalWorkerOptions.workerSrc) {
+    mod.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${mod.version}/pdf.worker.min.mjs`;
+  }
+  return mod;
 }
 
 interface CancelableRenderTask {
@@ -157,9 +162,9 @@ export function SourcePdfPanel({
     setLoading(true);
     setError(null);
 
-    pdfjsLib
-      .getDocument({ url: pdfUrl, withCredentials: false })
-      .promise.then((doc) => {
+    loadPdfJs()
+      .then((pdfjs) => pdfjs.getDocument({ url: pdfUrl, withCredentials: false }).promise)
+      .then((doc) => {
         if (cancelled) return;
         setPdfDoc(doc);
         setPageCount(doc.numPages);

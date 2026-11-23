@@ -4,7 +4,7 @@ import { MusicXMLImportOptions } from '@scorelabs/core';
 import React, { useEffect, useState } from 'react';
 
 import { Language, useTranslation } from '../contexts/LanguageContext';
-import { viewerTranslations } from '../i18n/translations';
+import { getViewerTranslations, loadViewerLanguage } from '../i18n/languageLoader';
 import { BaseDialog } from './BaseDialog';
 
 export interface MusicXMLImportDialogProps {
@@ -23,7 +23,26 @@ export function MusicXMLImportDialog({
   onCancel,
 }: MusicXMLImportDialogProps): React.JSX.Element {
   const context = useTranslation();
-  const t = language ? viewerTranslations[language] || context.t : context.t;
+  const [overrideT, setOverrideT] = useState(() =>
+    language ? getViewerTranslations(language) : null,
+  );
+
+  useEffect(() => {
+    if (!language) {
+      setOverrideT(null);
+      return;
+    }
+
+    let cancelled = false;
+    void loadViewerLanguage(language).then((loaded) => {
+      if (!cancelled) setOverrideT(loaded);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [language]);
+
+  const t = overrideT || context.t;
 
   const [useOriginalTextPositions, setUseOriginalTextPositions] = useState(false);
   const [useOriginalSystemBreaksAndLayouts, setUseOriginalSystemBreaksAndLayouts] = useState(false);

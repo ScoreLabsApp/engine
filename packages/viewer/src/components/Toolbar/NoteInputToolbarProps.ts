@@ -502,6 +502,7 @@ export interface NoteInputToolbarProps {
   ignoreOctaves?: boolean;
   onIgnoreOctavesToggle?: (val: boolean) => void;
   playbackTime?: number;
+  subscribePlaybackTime?: (listener: (time: number) => void) => () => void;
   totalDuration?: number;
   onSeek?: (time: number) => void;
   trackedNotes?: TrackedNote[];

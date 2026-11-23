@@ -1181,6 +1181,10 @@ export default function App() {
           }
         }
 
+        if (newScore.parts.length > 0 && newScore.getMeasureCount() === 0) {
+          newScore = newScore.addMeasureAtTheEnd();
+        }
+
         resetScore(newScore);
 
         // Reopen in the layout it was saved in, unless the link asked for a particular one.

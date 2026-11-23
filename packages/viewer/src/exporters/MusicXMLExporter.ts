@@ -241,11 +241,8 @@ export class MusicXMLExporter {
         for (const { ns } of events) {
           const ottava = ns.notes[0]?.ottava;
 
-          if (ottava?.placement === OttavaPlacement.Stop) {
-            if (active !== 0) out.set(ns, active);
-            active = 0;
-            continue;
-          } else if (ottava) {
+          if (ottava?.placement === OttavaPlacement.Stop) active = 0;
+          else if (ottava) {
             const single = ottava.placement === OttavaPlacement.StartStop;
             const octaves =
               ottava.type === OttavaType.VigesimaSecondaAlta ||
@@ -308,65 +305,10 @@ export class MusicXMLExporter {
     xml += '    </encoding>\n';
     xml += '  </identification>\n';
 
-    const layout = score.layoutConfig;
-    const hasScaling = typeof layout?.staffLineSpacing === 'number' && layout.staffLineSpacing > 0;
-    const hasPageSize =
-      hasScaling &&
-      typeof layout?.pageWidth === 'number' &&
-      layout.pageWidth > 0 &&
-      typeof layout?.pageHeight === 'number' &&
-      layout.pageHeight > 0;
-
-    if (score.isConcertPitch || hasScaling) {
+    if (score.isConcertPitch) {
       xml += '  <defaults>\n';
-      if (hasScaling) {
-        const pxPerMm = 96 / 25.4;
-        const mmPerTenth = layout!.staffLineSpacing! / (10 * pxPerMm);
-        const millimeters = Number((mmPerTenth * 40).toFixed(4));
-        const pxToTenths = (px: number) => Number((px / (mmPerTenth * pxPerMm)).toFixed(2));
-        xml += '    <scaling>\n';
-        xml += `      <millimeters>${millimeters}</millimeters>\n`;
-        xml += '      <tenths>40</tenths>\n';
-        xml += '    </scaling>\n';
-        if (hasPageSize) {
-          xml += '    <page-layout>\n';
-          xml += `      <page-height>${pxToTenths(layout!.pageHeight!)}</page-height>\n`;
-          xml += `      <page-width>${pxToTenths(layout!.pageWidth!)}</page-width>\n`;
-          if (
-            layout?.marginLeft !== undefined ||
-            layout?.marginRight !== undefined ||
-            layout?.marginTop !== undefined ||
-            layout?.marginBottom !== undefined
-          ) {
-            xml += '      <page-margins type="both">\n';
-            if (layout.marginLeft !== undefined) {
-              xml += `        <left-margin>${pxToTenths(layout.marginLeft)}</left-margin>\n`;
-            }
-            if (layout.marginRight !== undefined) {
-              xml += `        <right-margin>${pxToTenths(layout.marginRight)}</right-margin>\n`;
-            }
-            if (layout.marginTop !== undefined) {
-              xml += `        <top-margin>${pxToTenths(layout.marginTop)}</top-margin>\n`;
-            }
-            if (layout.marginBottom !== undefined) {
-              xml += `        <bottom-margin>${pxToTenths(layout.marginBottom)}</bottom-margin>\n`;
-            }
-            xml += '      </page-margins>\n';
-          }
-          xml += '    </page-layout>\n';
-        }
-      }
-      if (score.isConcertPitch) {
-        xml += '    <concert-score/>\n';
-      }
+      xml += '    <concert-score/>\n';
       xml += '  </defaults>\n';
-    }
-
-    if (score.subtitle) {
-      xml += '  <credit page="1">\n';
-      xml += '    <credit-type>subtitle</credit-type>\n';
-      xml += `    <credit-words>${this.escapeXml(score.subtitle)}</credit-words>\n`;
-      xml += '  </credit>\n';
     }
 
     // 2. Part List
@@ -375,10 +317,7 @@ export class MusicXMLExporter {
     // Bracket groupings. MusicXML expresses them as <part-group> markers that
     // open before the first member and close after the last, so a group has to
     // be turned into a pair of events keyed by part index.
-    const groupStarts = new Map<
-      number,
-      { number: number; symbol: string; name?: string; barlinesThrough?: boolean }[]
-    >();
+    const groupStarts = new Map<number, { number: number; symbol: string; name?: string }[]>();
     const groupStops = new Map<number, number[]>();
 
     (effectiveScore.staffGroups ?? []).forEach((group, gIdx) => {
@@ -401,9 +340,7 @@ export class MusicXMLExporter {
       const first = indices[0];
       const last = indices[indices.length - 1];
       if (!groupStarts.has(first)) groupStarts.set(first, []);
-      groupStarts
-        .get(first)!
-        .push({ number, symbol, name: group.name, barlinesThrough: group.barlinesThrough });
+      groupStarts.get(first)!.push({ number, symbol, name: group.name });
       if (!groupStops.has(last)) groupStops.set(last, []);
       groupStops.get(last)!.push(number);
     });
@@ -413,9 +350,6 @@ export class MusicXMLExporter {
         xml += `    <part-group type="start" number="${start.number}">\n`;
         if (start.name) xml += `      <group-name>${this.escapeXml(start.name)}</group-name>\n`;
         xml += `      <group-symbol>${start.symbol}</group-symbol>\n`;
-        if (start.barlinesThrough !== undefined) {
-          xml += `      <group-barline>${start.barlinesThrough ? 'yes' : 'no'}</group-barline>\n`;
-        }
         xml += '    </part-group>\n';
       }
 
@@ -653,10 +587,7 @@ export class MusicXMLExporter {
         }
 
         // Directions (Tempo, Words, Rehearsal)
-        if (
-          score.measureMetadata[mIdx]?.tempo ||
-          (mIdx === 0 && !score.layoutConfig?.hideScoreTempo && (score.bpm || score.tempoText))
-        ) {
+        if (score.measureMetadata[mIdx]?.tempo || (mIdx === 0 && (score.bpm || score.tempoText))) {
           const tempo = score.measureMetadata[mIdx]?.tempo || {
             bpm: score.bpm,
             duration: score.tempoDuration,
@@ -879,8 +810,8 @@ export class MusicXMLExporter {
             const hasPedalAtMeasureEnd = voice.some((ns) => ns.notes[0]?.pedal?.atMeasureEnd);
 
             if (hasPedalAtMeasureEnd) {
-              const staffTag = sIdx > 0 ? `        <staff>${sIdx + 1}</staff>\n` : '';
-              xml += `      <direction placement="below">\n        <direction-type>\n          <pedal type="stop" line="yes"/>\n        </direction-type>\n${staffTag}      </direction>\n`;
+              xml +=
+                '      <direction placement="below">\n        <direction-type>\n          <pedal type="stop" line="yes"/>\n        </direction-type>\n      </direction>\n';
             }
           });
         });
@@ -1134,7 +1065,6 @@ export class MusicXMLExporter {
     percussion?: { partId: string; map?: PercussionMapEntry[] },
   ): string {
     let xml = '';
-    const dirStaffTag = staffIdx > 1 ? `        <staff>${staffIdx}</staff>\n` : '';
     noteSet.notes.forEach((note, idx) => {
       // A clef changed between the bar's notes is written where it stands — an `<attributes>`
       // just before its note — which is where the importer reads it back from.
@@ -1156,21 +1086,21 @@ export class MusicXMLExporter {
       if (idx === 0) {
         if (note.dynamic) {
           // The side the writer chose, where they chose one (`Note.dynamicPlacement`).
-          xml += `      <direction placement="${note.dynamicPlacement ?? 'below'}">\n        <direction-type>\n          <dynamics>\n            <${note.dynamic.toLowerCase()}/>\n          </dynamics>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
+          xml += `      <direction placement="${note.dynamicPlacement ?? 'below'}">\n        <direction-type>\n          <dynamics>\n            <${note.dynamic.toLowerCase()}/>\n          </dynamics>\n        </direction-type>\n      </direction>\n`;
         }
         if (note.hairpin) {
           const isCresc = note.hairpin.type === HairpinType.Crescendo;
-          const isStop = note.hairpin.placement === 'stop';
-          const stopAfterNote =
-            note.hairpin.placement === 'startStop' || (isStop && !!note.hairpin.endsAfter);
 
           if (note.hairpin.style === 'text') {
             const label = isCresc ? 'cresc.' : 'dim.';
 
-            if (!isStop) {
-              xml += `      <direction placement="below">\n        <direction-type>\n          <words font-style="italic">${label}</words>\n        </direction-type>\n        <direction-type>\n          <dashes type="start" number="1"/>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
-            } else if (!stopAfterNote) {
-              xml += `      <direction placement="below">\n        <direction-type>\n          <dashes type="stop" number="1"/>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
+            if (note.hairpin.placement === 'startStop') {
+              xml += `      <direction placement="below">\n        <direction-type>\n          <words font-style="italic">${label}</words>\n        </direction-type>\n        <direction-type>\n          <dashes type="start" number="1"/>\n        </direction-type>\n      </direction>\n`;
+              xml += `      <direction placement="below">\n        <direction-type>\n          <dashes type="stop" number="1"/>\n        </direction-type>\n      </direction>\n`;
+            } else if (note.hairpin.placement === 'stop') {
+              xml += `      <direction placement="below">\n        <direction-type>\n          <dashes type="stop" number="1"/>\n        </direction-type>\n      </direction>\n`;
+            } else {
+              xml += `      <direction placement="below">\n        <direction-type>\n          <words font-style="italic">${label}</words>\n        </direction-type>\n        <direction-type>\n          <dashes type="start" number="1"/>\n        </direction-type>\n      </direction>\n`;
             }
           } else {
             // MusicXML puts `niente` on the wedge that meets the silence: a crescendo's start, a
@@ -1178,15 +1108,20 @@ export class MusicXMLExporter {
             const nienteOnStart = note.hairpin.niente && isCresc ? ' niente="yes"' : '';
             const nienteOnStop = note.hairpin.niente && !isCresc ? ' niente="yes"' : '';
 
-            if (!isStop) {
+            if (note.hairpin.placement === 'startStop') {
+              // Single-note hairpin: emit start then stop on the same note
               const startType = isCresc ? 'crescendo' : 'diminuendo';
-              xml += `      <direction placement="below">\n        <direction-type>\n          <wedge type="${startType}" number="1"${nienteOnStart}/>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
-            } else if (!stopAfterNote) {
-              xml += `      <direction placement="below">\n        <direction-type>\n          <wedge type="stop" number="1"${nienteOnStop}/>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
+              xml += `      <direction placement="below">\n        <direction-type>\n          <wedge type="${startType}" number="1"${nienteOnStart}/>\n        </direction-type>\n      </direction>\n`;
+              xml += `      <direction placement="below">\n        <direction-type>\n          <wedge type="stop" number="1"${nienteOnStop}/>\n        </direction-type>\n      </direction>\n`;
+            } else {
+              const isStop = note.hairpin.placement === 'stop';
+              const type = isStop ? 'stop' : isCresc ? 'crescendo' : 'diminuendo';
+              const niente = isStop ? nienteOnStop : nienteOnStart;
+              xml += `      <direction placement="below">\n        <direction-type>\n          <wedge type="${type}" number="1"${niente}/>\n        </direction-type>\n      </direction>\n`;
             }
           }
         }
-        if (note.ottava && note.ottava.placement !== OttavaPlacement.Stop) {
+        if (note.ottava) {
           const size =
             note.ottava.type === OttavaType.VigesimaSecondaAlta ||
             note.ottava.type === OttavaType.VigesimaSecondaBassa
@@ -1195,19 +1130,21 @@ export class MusicXMLExporter {
                   note.ottava.type === OttavaType.QuindicesimaBassa
                 ? 15
                 : 8;
-          // Written down from the true pitch is an 8va: `down`, and `up` for an 8vb.
           const shiftType =
-            note.ottava.type === OttavaType.OttavaAlta ||
-            note.ottava.type === OttavaType.QuindicesimaAlta ||
-            note.ottava.type === OttavaType.VigesimaSecondaAlta
-              ? 'down'
-              : 'up';
-          xml += `      <direction placement="above">\n        <direction-type>\n          <octave-shift type="${shiftType}" size="${size}" number="1"/>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
+            note.ottava.placement === OttavaPlacement.Stop
+              ? 'stop'
+              : // Written down from the true pitch is an 8va: `down`, and `up` for an 8vb.
+                note.ottava.type === OttavaType.OttavaAlta ||
+                  note.ottava.type === OttavaType.QuindicesimaAlta ||
+                  note.ottava.type === OttavaType.VigesimaSecondaAlta
+                ? 'down'
+                : 'up';
+          xml += `      <direction placement="above">\n        <direction-type>\n          <octave-shift type="${shiftType}" size="${size}" number="1"/>\n        </direction-type>\n      </direction>\n`;
         }
         if (note.pedal) {
           const pedalType = note.pedal.placement === 'half' ? 'change' : note.pedal.placement;
           const halfAttr = note.pedal.placement === 'half' ? ' abbreviated="half"' : '';
-          xml += `      <direction placement="below">\n        <direction-type>\n          <pedal type="${pedalType}" line="${note.pedal.style === 'bracket' ? 'yes' : 'no'}"${halfAttr}/>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
+          xml += `      <direction placement="below">\n        <direction-type>\n          <pedal type="${pedalType}" line="${note.pedal.style === 'bracket' ? 'yes' : 'no'}"${halfAttr}/>\n        </direction-type>\n      </direction>\n`;
         }
         /*
          * A worded line. `<bracket>` when it has hooks, `<dashes>` when it does not, and the
@@ -1217,14 +1154,12 @@ export class MusicXMLExporter {
           const line = note.bracketLine;
           const side = line.placementSide === 'below' ? 'below' : 'above';
           const hooked = (line.lineEnd ?? 'down') !== 'none';
-          // `<dashes>` is always dashed on import; keep `<bracket>` for solid lines even without hooks.
-          const useBracket = hooked || line.lineType === 'solid';
-          const tag = useBracket ? 'bracket' : 'dashes';
+          const tag = hooked ? 'bracket' : 'dashes';
           const attrs = [
             `type="${line.placement}"`,
             `number="${line.number ?? 1}"`,
             `line-type="${line.lineType ?? 'solid'}"`,
-            useBracket ? `line-end="${line.lineEnd ?? 'down'}"` : '',
+            hooked ? `line-end="${line.lineEnd ?? 'down'}"` : '',
           ]
             .filter(Boolean)
             .join(' ');
@@ -1233,13 +1168,11 @@ export class MusicXMLExporter {
           if (line.text && line.placement === 'start') {
             xml += `        <direction-type>\n          <words font-style="italic">${this.escapeXml(line.text)}</words>\n        </direction-type>\n`;
           }
-          xml += `        <direction-type>\n          <${tag} ${attrs}/>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
+          xml += `        <direction-type>\n          <${tag} ${attrs}/>\n        </direction-type>\n      </direction>\n`;
         }
         if (note.staffText) {
-          const placementAttr = note.staffTextPlacement
-            ? ` placement="${note.staffTextPlacement}"`
-            : '';
-          xml += `      <direction${placementAttr}>\n        <direction-type>\n          <words font-style="italic">${this.escapeXml(note.staffText)}</words>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
+          const side = note.staffTextPlacement === 'below' ? 'below' : 'above';
+          xml += `      <direction placement="${side}">\n        <direction-type>\n          <words font-style="italic">${this.escapeXml(note.staffText)}</words>\n        </direction-type>\n      </direction>\n`;
         }
       }
 
@@ -1532,21 +1465,7 @@ export class MusicXMLExporter {
             if (tuplet.showNumber) attrs += ` show-number="${tuplet.showNumber}"`;
             if (tuplet.placement) attrs += ` placement="${tuplet.placement}"`;
           }
-          if (
-            tuplet.type === 'start' &&
-            (tuplet.actualDisplay !== undefined || tuplet.normalDisplay !== undefined)
-          ) {
-            notations += `          <tuplet ${attrs}>\n`;
-            if (tuplet.actualDisplay !== undefined) {
-              notations += `            <tuplet-actual>\n              <tuplet-number>${tuplet.actualDisplay}</tuplet-number>\n            </tuplet-actual>\n`;
-            }
-            if (tuplet.normalDisplay !== undefined) {
-              notations += `            <tuplet-normal>\n              <tuplet-number>${tuplet.normalDisplay}</tuplet-number>\n            </tuplet-normal>\n`;
-            }
-            notations += '          </tuplet>\n';
-          } else {
-            notations += `          <tuplet ${attrs}/>\n`;
-          }
+          notations += `          <tuplet ${attrs}/>\n`;
         }
       }
       if (note.nestedTuplets && note.nestedTuplets.length > 0) {
@@ -1698,59 +1617,19 @@ export class MusicXMLExporter {
       xml += '      </note>\n';
     });
 
-    // A hairpin that spans this note alone (`startStop`) or reaches its end (`endsAfter`)
-    // closes after the note so a reader attaches the stop to this note rather than the previous one.
-    const closingHairpin = noteSet.notes[0]?.hairpin;
+    // A shift over this note alone closes after it.
+    const single = noteSet.notes[0]?.ottava;
 
-    if (
-      closingHairpin &&
-      (closingHairpin.placement === 'startStop' ||
-        (closingHairpin.placement === 'stop' && closingHairpin.endsAfter))
-    ) {
-      if (closingHairpin.style === 'text') {
-        xml += `      <direction placement="below">\n        <direction-type>\n          <dashes type="stop" number="1"/>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
-      } else {
-        const isCresc = closingHairpin.type === HairpinType.Crescendo;
-        const nienteOnStop = closingHairpin.niente && !isCresc ? ' niente="yes"' : '';
-        xml += `      <direction placement="below">\n        <direction-type>\n          <wedge type="stop" number="1"${nienteOnStop}/>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
-      }
-    }
-
-    // A worded bracket/dashes line that closes on the same note it opened on.
-    const closingBracket = noteSet.notes[0]?.bracketLine;
-
-    if (closingBracket?.placement === 'start' && closingBracket.closesOnItsNote) {
-      const side = closingBracket.placementSide === 'below' ? 'below' : 'above';
-      const hooked = (closingBracket.lineEnd ?? 'down') !== 'none';
-      const useBracket = hooked || closingBracket.lineType === 'solid';
-      const tag = useBracket ? 'bracket' : 'dashes';
-      const attrs = [
-        'type="stop"',
-        `number="${closingBracket.number ?? 1}"`,
-        `line-type="${closingBracket.lineType ?? 'solid'}"`,
-        useBracket ? `line-end="${closingBracket.lineEnd ?? 'down'}"` : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
-      xml += `      <direction placement="${side}">\n        <direction-type>\n          <${tag} ${attrs}/>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
-    }
-
-    // A shift ends after the last note it covers (`Stop` or `StartStop`).
-    const closingOttava = noteSet.notes[0]?.ottava;
-
-    if (
-      closingOttava?.placement === OttavaPlacement.StartStop ||
-      closingOttava?.placement === OttavaPlacement.Stop
-    ) {
+    if (single?.placement === OttavaPlacement.StartStop) {
       const size =
-        closingOttava.type === OttavaType.VigesimaSecondaAlta ||
-        closingOttava.type === OttavaType.VigesimaSecondaBassa
+        single.type === OttavaType.VigesimaSecondaAlta ||
+        single.type === OttavaType.VigesimaSecondaBassa
           ? 22
-          : closingOttava.type === OttavaType.QuindicesimaAlta ||
-              closingOttava.type === OttavaType.QuindicesimaBassa
+          : single.type === OttavaType.QuindicesimaAlta ||
+              single.type === OttavaType.QuindicesimaBassa
             ? 15
             : 8;
-      xml += `      <direction placement="above">\n        <direction-type>\n          <octave-shift type="stop" size="${size}" number="1"/>\n        </direction-type>\n${dirStaffTag}      </direction>\n`;
+      xml += `      <direction placement="above">\n        <direction-type>\n          <octave-shift type="stop" size="${size}" number="1"/>\n        </direction-type>\n      </direction>\n`;
     }
     return xml;
   }

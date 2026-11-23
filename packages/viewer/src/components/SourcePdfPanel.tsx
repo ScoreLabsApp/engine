@@ -16,19 +16,13 @@ import {
   useTheme,
 } from '@mui/material';
 /* eslint-disable react-refresh/only-export-components */
-import type * as pdfjsLib from 'pdfjs-dist';
+import * as pdfjsLib from 'pdfjs-dist';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useTranslation } from '../contexts/LanguageContext';
-import { fillTemplate } from '../utils/kidsBlockText';
 
-async function loadPdfJs(): Promise<typeof pdfjsLib> {
-  const mod = await import('pdfjs-dist');
-
-  if (typeof window !== 'undefined' && !mod.GlobalWorkerOptions.workerSrc) {
-    mod.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${mod.version}/pdf.worker.min.mjs`;
-  }
-  return mod;
+if (typeof window !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
 }
 
 interface CancelableRenderTask {
@@ -162,25 +156,25 @@ export function SourcePdfPanel({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    setPdfDoc(null);
 
-    loadPdfJs()
-      .then((pdfjs) => pdfjs.getDocument({ url: pdfUrl, withCredentials: false }).promise)
-      .then((doc) => {
+    pdfjsLib
+      .getDocument({ url: pdfUrl, withCredentials: false })
+      .promise.then((doc) => {
         if (cancelled) return;
         setPdfDoc(doc);
         setPageCount(doc.numPages);
         setPageNum(1);
-        setLoading(false);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
         const message = err instanceof Error ? err.message : tRef.current.pdfLoadError;
         setError(message);
-        setLoading(false);
         // A PDF we can't even open is worse than no PDF: let the host close the panel
         // instead of parking an error message next to the score.
         onLoadErrorRef.current?.(message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
 
     return () => {
@@ -189,7 +183,7 @@ export function SourcePdfPanel({
   }, [pdfUrl]);
 
   useEffect(() => {
-    if (!pdfDoc || loading || error) return;
+    if (!pdfDoc) return;
     let cancelled = false;
     renderPage(pdfDoc, pageNum, scale).catch((err: unknown) => {
       const errObj = err as Record<string, unknown>;
@@ -206,11 +200,11 @@ export function SourcePdfPanel({
     return () => {
       cancelled = true;
     };
-  }, [pdfDoc, loading, error, pageNum, scale, renderPage]);
+  }, [pdfDoc, pageNum, scale, renderPage]);
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || !pdfDoc || loading || error) return;
+    if (!container || !pdfDoc) return;
     const observer = new ResizeObserver(() => {
       renderPage(pdfDoc, pageNum, scale).catch((err: unknown) => {
         const errObj = err as Record<string, unknown>;
@@ -226,7 +220,7 @@ export function SourcePdfPanel({
     });
     observer.observe(container);
     return () => observer.disconnect();
-  }, [pdfDoc, loading, error, pageNum, scale, renderPage]);
+  }, [pdfDoc, pageNum, scale, renderPage]);
 
   // Follow the selected bar to its page, and bring its outline into view.
   const highlightRef = useRef<HTMLDivElement>(null);
@@ -449,7 +443,7 @@ export function SourcePdfPanel({
             <ChevronLeft fontSize="small" />
           </IconButton>
           <Typography variant="caption" color="text.secondary">
-            {fillTemplate(t.sourcePageOf, { current: pageNum, total: pageCount })}
+            Page {pageNum} of {pageCount}
           </Typography>
           <IconButton
             size="small"

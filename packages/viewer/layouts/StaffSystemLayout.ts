@@ -1698,43 +1698,20 @@ export function calculateStaffSystemLayout(
    * the words take: the right hand's go over its staff as a singer's do, the left hand's under
    * its own (EYE-L6). `dynamicPlacementFor` makes the same choice.
    */
-  const keyboardsWithWords = new Set<number>();
-  const systemMeasureEnd = measureStartIndex + measuresPerLine;
-
-  for (let idx = 0; idx < allStaves.length; idx++) {
-    const s = allStaves[idx];
-
-    if (
-      allStaves[idx + 1]?.partIndex !== s.partIndex ||
-      allStaves[idx - 1]?.partIndex === s.partIndex
-    ) {
-      continue;
-    }
-
-    const measures = s.staff.measures;
-    let hasWords = false;
-
-    for (let m = measureStartIndex; m < systemMeasureEnd && m < measures.length && !hasWords; m++) {
-      const voices = measures[m].voices;
-
-      for (let v = 0; v < voices.length && !hasWords; v++) {
-        const voice = voices[v];
-
-        for (let k = 0; k < voice.length && !hasWords; k++) {
-          const lyrics = voice[k].allLyrics;
-
-          for (let l = 0; l < lyrics.length; l++) {
-            if (lyrics[l]?.text?.trim()) {
-              hasWords = true;
-              break;
-            }
-          }
-        }
-      }
-    }
-    if (hasWords) keyboardsWithWords.add(s.partIndex);
-  }
-
+  const keyboardsWithWords = new Set(
+    allStaves
+      .filter(
+        (s, idx) =>
+          allStaves[idx + 1]?.partIndex === s.partIndex &&
+          allStaves[idx - 1]?.partIndex !== s.partIndex &&
+          s.staff.measures
+            .slice(measureStartIndex, measureStartIndex + measuresPerLine)
+            .some((m) =>
+              m.voices.some((v) => v.some((ns) => ns.allLyrics.some((l) => l?.text?.trim()))),
+            ),
+      )
+      .map((s) => s.partIndex),
+  );
   const stavesWithExtents = allStaves.map((s, idx) => {
     const firstMeasure = s.staff.measures[measureStartIndex];
     const startingClef = firstMeasure?.clef || currentClefs[s.globalIndex] || s.staff.clef;
@@ -1986,49 +1963,35 @@ export function calculateStaffSystemLayout(
   // Find fully collapsed blocks (where all visible staves share the exact same multi-measure rest boundaries).
   const fullyCollapsedBlocks: { start: number; count: number }[] = [];
 
-  if (allStaves.length > 0 && measuresInSystem > 0) {
-    const firstMeasures = allStaves[0].staff.measures;
-    let activeStart = -1;
-    let activeCount = 0;
+  for (let i = 0; i < measuresInSystem; i++) {
+    const mIdx = measureStartIndex + i;
+    const activeRests = allStaves.map((s) => {
+      let rStart = -1;
+      let rCount = 0;
 
-    // Find any multi-measure rest on staff 0 that opened before this system and still covers it.
-    for (let k = measureStartIndex - 1; k >= 0; k--) {
-      const c = firstMeasures[k]?.multiMeasureRestCount;
+      for (let k = mIdx; k >= 0; k--) {
+        const m = s.staff.measures[k];
 
-      if (c !== undefined) {
-        if (k + c > measureStartIndex) {
-          activeStart = k;
-          activeCount = c;
-        }
-        break;
-      }
-    }
-
-    for (let i = 0; i < measuresInSystem; i++) {
-      const mIdx = measureStartIndex + i;
-      const c = firstMeasures[mIdx]?.multiMeasureRestCount;
-
-      if (c !== undefined) {
-        activeStart = c > 0 ? mIdx : -1;
-        activeCount = c > 0 ? c : 0;
-      } else if (activeStart !== -1 && activeStart + activeCount <= mIdx) {
-        activeStart = -1;
-        activeCount = 0;
-      }
-
-      if (activeStart === -1) continue;
-      if (fullyCollapsedBlocks.some((b) => b.start === activeStart)) continue;
-
-      let allMatch = true;
-
-      for (let j = 1; j < allStaves.length; j++) {
-        if (allStaves[j].staff.measures[activeStart]?.multiMeasureRestCount !== activeCount) {
-          allMatch = false;
+        if (m?.multiMeasureRestCount !== undefined) {
+          if (k + m.multiMeasureRestCount > mIdx) {
+            rStart = k;
+            rCount = m.multiMeasureRestCount;
+          }
           break;
         }
       }
-      if (allMatch) {
-        fullyCollapsedBlocks.push({ start: activeStart, count: activeCount });
+      return { start: rStart, count: rCount };
+    });
+
+    const first = activeRests[0];
+
+    if (
+      first &&
+      first.start !== -1 &&
+      activeRests.every((r) => r.start === first.start && r.count === first.count)
+    ) {
+      if (!fullyCollapsedBlocks.find((b) => b.start === first.start)) {
+        fullyCollapsedBlocks.push({ start: first.start, count: first.count });
       }
     }
   }

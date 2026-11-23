@@ -30,7 +30,7 @@ describe('LayoutUtils', () => {
     });
 
     it('should return base width for unknown clef', () => {
-      const width = getClefWidth('unknown' as unknown as Parameters<typeof getClefWidth>[0], config);
+      const width = getClefWidth('unknown' as any, config);
       expect(width).toBe(ls * 2.0);
     });
   });
@@ -91,7 +91,7 @@ describe('LayoutUtils', () => {
           };
         }
         return originalCreate.call(document, tagName);
-      }) as unknown as typeof document.createElement;
+      }) as any;
 
       const width = measureText('Hello', '16px serif');
       expect(width).toBe(50);

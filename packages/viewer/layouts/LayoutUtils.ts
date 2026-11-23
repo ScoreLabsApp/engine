@@ -213,56 +213,11 @@ export function lyricFontOf(config: LayoutConfig): string {
   return `${style.fontWeight} ${style.fontSize}px ${family}`;
 }
 
-const measureTextCache = new Map<string, Map<string, number>>();
-let measureTextCacheEntries = 0;
-const MAX_MEASURE_TEXT_CACHE_ENTRIES = 8192;
-let fontsListenerAttached = false;
-
 export function measureText(text: string, font: string): number {
   if (!text) return 0;
-
-  const fontsReady =
-    typeof document === 'undefined' || !document.fonts || document.fonts.status === 'loaded';
-
-  if (fontsReady) {
-    if (
-      !fontsListenerAttached &&
-      typeof document !== 'undefined' &&
-      document.fonts?.addEventListener
-    ) {
-      fontsListenerAttached = true;
-      document.fonts.addEventListener('loadingdone', () => {
-        measureTextCache.clear();
-        measureTextCacheEntries = 0;
-      });
-    }
-
-    const byText = measureTextCache.get(font);
-    const cached = byText?.get(text);
-    if (cached !== undefined) return cached;
-  }
-
   const ctx = getMeasurementContext();
   ctx.font = font;
-  const width = ctx.measureText(text).width;
-
-  if (fontsReady) {
-    if (measureTextCacheEntries >= MAX_MEASURE_TEXT_CACHE_ENTRIES) {
-      measureTextCache.clear();
-      measureTextCacheEntries = 0;
-    }
-
-    let byText = measureTextCache.get(font);
-
-    if (!byText) {
-      byText = new Map();
-      measureTextCache.set(font, byText);
-    }
-    byText.set(text, width);
-    measureTextCacheEntries++;
-  }
-
-  return width;
+  return ctx.measureText(text).width;
 }
 
 /**
@@ -460,132 +415,68 @@ export function registerColumnOnsets(measures: readonly Measure[]): void {
 }
 
 function columnSnapper(measures: readonly Measure[]): (onset: number) => number {
-  const entries: { onset: number; voice: number }[] = [];
-
-  for (let m = 0; m < measures.length; m++) {
-    const voices = measures[m].voices;
-
-    for (let v = 0; v < voices.length; v++) {
-      const voice = voices[v];
-      const voiceId = (m << 4) | v;
+  const entries: { onset: number; voice: string }[] = [];
+  measures.forEach((measure, m) => {
+    measure.voices.forEach((voice, v) => {
       let onset = 0;
 
-      for (let i = 0; i < voice.length; i++) {
-        entries.push({ onset: quantizeOnset(onset), voice: voiceId });
-        onset += voice[i].getDurationValue();
+      for (const noteSet of voice) {
+        entries.push({ onset: quantizeOnset(onset), voice: `${m}:${v}` });
+        onset += noteSet.getDurationValue();
       }
-      entries.push({ onset: quantizeOnset(onset), voice: voiceId });
-    }
-  }
-
-  if (entries.length <= 1) return quantizeOnset;
+      entries.push({ onset: quantizeOnset(onset), voice: `${m}:${v}` });
+    });
+  });
   entries.sort((a, b) => a.onset - b.onset);
 
   const canonical = new Map<number, number>();
-  let clusterStart = 0;
-  let clusterHasDistinct = false;
+  let cluster: typeof entries = [];
 
-  const close = (end: number) => {
-    if (!clusterHasDistinct) return;
+  const close = () => {
+    const values = [...new Set(cluster.map((e) => e.onset))];
 
-    let target = entries[clusterStart].onset;
-    let targetDenom = onsetDenominator(target);
-    let prevOnset = target;
+    if (values.length > 1) {
+      const target = values.reduce((best, o) =>
+        onsetDenominator(o) < onsetDenominator(best) ? o : best,
+      );
+      const byVoice = new Map<string, number[]>();
+      for (const e of cluster) byVoice.set(e.voice, [...(byVoice.get(e.voice) ?? []), e.onset]);
 
-    for (let i = clusterStart + 1; i < end; i++) {
-      const o = entries[i].onset;
-      if (o === prevOnset) continue;
-      prevOnset = o;
-      const d = onsetDenominator(o);
+      // Each voice's onset nearest the moment joins it — if it is near enough, and no other
+      // onset of that voice stands between: a 256th in the voice is a note of its own.
+      const moved = new Map<number, number>();
+      const kept = new Set<number>();
 
-      if (d < targetDenom) {
-        target = o;
-        targetDenom = d;
+      for (const onsets of byVoice.values()) {
+        const nearest = onsets.reduce((a2, b2) =>
+          Math.abs(b2 - target) < Math.abs(a2 - target) ? b2 : a2,
+        );
+        const between = onsets.some((o) => o !== nearest && (o - nearest) * (o - target) < 0);
+        const joins =
+          nearest !== target && Math.abs(nearest - target) < SAME_MOMENT_QUARTERS && !between;
+        for (const o of onsets) if (o !== nearest || !joins) kept.add(o);
+        if (joins) moved.set(nearest, target);
       }
+      // The map is by onset, so a value another voice keeps stays where it is for all of them.
+      moved.forEach((to, from) => {
+        if (!kept.has(from)) canonical.set(from, to);
+      });
     }
-
-    const byVoice = new Map<number, number[]>();
-
-    for (let i = clusterStart; i < end; i++) {
-      const e = entries[i];
-      let list = byVoice.get(e.voice);
-
-      if (!list) {
-        list = [];
-        byVoice.set(e.voice, list);
-      }
-      list.push(e.onset);
-    }
-
-    // Each voice's onset nearest the moment joins it — if it is near enough, and no other
-    // onset of that voice stands between: a 256th in the voice is a note of its own.
-    const moved = new Map<number, number>();
-    const kept = new Set<number>();
-
-    for (const onsets of byVoice.values()) {
-      let nearest = onsets[0];
-      let nearestDist = Math.abs(nearest - target);
-
-      for (let i = 1; i < onsets.length; i++) {
-        const d = Math.abs(onsets[i] - target);
-
-        if (d < nearestDist) {
-          nearest = onsets[i];
-          nearestDist = d;
-        }
-      }
-
-      let between = false;
-
-      for (let i = 0; i < onsets.length; i++) {
-        const o = onsets[i];
-
-        if (o !== nearest && (o - nearest) * (o - target) < 0) {
-          between = true;
-          break;
-        }
-      }
-
-      const joins = nearest !== target && nearestDist < SAME_MOMENT_QUARTERS && !between;
-
-      for (let i = 0; i < onsets.length; i++) {
-        const o = onsets[i];
-        if (o !== nearest || !joins) kept.add(o);
-      }
-      if (joins) moved.set(nearest, target);
-    }
-    // The map is by onset, so a value another voice keeps stays where it is for all of them.
-    moved.forEach((to, from) => {
-      if (!kept.has(from)) canonical.set(from, to);
-    });
+    cluster = [];
   };
 
-  for (let i = 1; i < entries.length; i++) {
-    const prev = entries[i - 1].onset;
-    const curr = entries[i].onset;
-
-    if (curr - prev >= SAME_MOMENT_QUARTERS) {
-      close(i);
-      clusterStart = i;
-      clusterHasDistinct = false;
-    } else if (curr !== prev) {
-      clusterHasDistinct = true;
-    }
+  for (const e of entries) {
+    const last = cluster[cluster.length - 1];
+    if (last && e.onset - last.onset >= SAME_MOMENT_QUARTERS) close();
+    cluster.push(e);
   }
-  close(entries.length);
-
-  if (canonical.size === 0) return quantizeOnset;
+  close();
 
   return (onset: number) => {
     const q = quantizeOnset(onset);
     return canonical.get(q) ?? q;
   };
 }
-
-const keySignatureChangesCache = new WeakMap<
-  readonly { keySignature?: KeySignature }[],
-  { idx: number; key: KeySignature }[]
->();
 
 /**
  * The key signature in force at a bar: its own, or the last one written before it.
@@ -599,23 +490,9 @@ export function keySignatureAt(
   measureIndex: number,
   fallback?: KeySignature,
 ): KeySignature | undefined {
-  let changes = keySignatureChangesCache.get(measures);
-
-  if (changes === undefined) {
-    changes = [];
-    for (let i = 0; i < measures.length; i++) {
-      const key = measures[i]?.keySignature;
-      if (key) changes.push({ idx: i, key });
-    }
-    keySignatureChangesCache.set(measures, changes);
-  }
-
-  if (changes.length === 0) return fallback;
-
-  const limit = Math.min(measureIndex, measures.length - 1);
-
-  for (let i = changes.length - 1; i >= 0; i--) {
-    if (changes[i].idx <= limit) return changes[i].key;
+  for (let i = Math.min(measureIndex, measures.length - 1); i >= 0; i--) {
+    const key = measures[i]?.keySignature;
+    if (key) return key;
   }
   return fallback;
 }

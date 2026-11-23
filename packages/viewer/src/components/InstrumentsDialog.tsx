@@ -21,7 +21,6 @@ import {
   Collapse,
   Fade,
   FormControl,
-  FormControlLabel,
   IconButton,
   InputAdornment,
   ListSubheader,
@@ -29,7 +28,6 @@ import {
   Select,
   Slider,
   Stack,
-  Switch,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -881,81 +879,51 @@ export function InstrumentsDialog({
             bgcolor: 'action.hover',
             borderColor: 'divider',
             display: 'flex',
-            flexDirection: 'column',
-            gap: 1.5,
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 2,
+            flexWrap: { xs: 'wrap', sm: 'nowrap' },
           }}
         >
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 2,
-              flexWrap: { xs: 'wrap', sm: 'nowrap' },
-            }}
-          >
-            <Box>
-              <Typography variant="subtitle2" fontWeight={700} color="text.primary">
-                {t.instrumentNameDisplay}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {t.instrumentNameDisplayDescription}
-              </Typography>
-            </Box>
-            <FormControl size="small" sx={{ minWidth: 190, flexShrink: 0 }}>
-              <Select
-                value={layoutConfig.partNameDisplay}
-                onChange={(e) =>
-                  handleDisplayModeChange(
-                    e.target
-                      .value as import('../../layouts/LayoutConfig').LayoutConfig['partNameDisplay'],
-                  )
-                }
-                sx={{
-                  borderRadius: 2,
-                  bgcolor: 'background.paper',
-                  fontWeight: 600,
-                  fontSize: '0.85rem',
-                  height: 36,
-                }}
-              >
-                <MenuItem value="auto" sx={{ fontSize: '0.85rem' }}>
-                  {t.partNamesAuto}
-                </MenuItem>
-                <MenuItem value="everywhere" sx={{ fontSize: '0.85rem' }}>
-                  {t.everywhere}
-                </MenuItem>
-                <MenuItem value="firstSystem" sx={{ fontSize: '0.85rem' }}>
-                  {t.onlyFirstSystem}
-                </MenuItem>
-                <MenuItem value="never" sx={{ fontSize: '0.85rem' }}>
-                  {t.never}
-                </MenuItem>
-              </Select>
-            </FormControl>
+          <Box>
+            <Typography variant="subtitle2" fontWeight={700} color="text.primary">
+              {t.instrumentNameDisplay}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              {t.instrumentNameDisplayDescription}
+            </Typography>
           </Box>
-          <FormControlLabel
-            sx={{ ml: 0, justifyContent: 'space-between', width: '100%' }}
-            labelPlacement="start"
-            control={
-              <Switch
-                size="small"
-                disabled={layoutConfig.partNameDisplay === 'never'}
-                checked={Boolean(layoutConfig.hideStripStickyPartNames)}
-                onChange={(e) =>
-                  setLayoutConfig({
-                    ...layoutConfig,
-                    hideStripStickyPartNames: e.target.checked,
-                  })
-                }
-              />
-            }
-            label={
-              <Typography variant="caption" color="text.secondary" fontWeight={500}>
-                {t.hideStripStickyPartNames}
-              </Typography>
-            }
-          />
+          <FormControl size="small" sx={{ minWidth: 190, flexShrink: 0 }}>
+            <Select
+              value={layoutConfig.partNameDisplay}
+              onChange={(e) =>
+                handleDisplayModeChange(
+                  e.target
+                    .value as import('../../layouts/LayoutConfig').LayoutConfig['partNameDisplay'],
+                )
+              }
+              sx={{
+                borderRadius: 2,
+                bgcolor: 'background.paper',
+                fontWeight: 600,
+                fontSize: '0.85rem',
+                height: 36,
+              }}
+            >
+              <MenuItem value="auto" sx={{ fontSize: '0.85rem' }}>
+                {t.partNamesAuto}
+              </MenuItem>
+              <MenuItem value="everywhere" sx={{ fontSize: '0.85rem' }}>
+                {t.everywhere}
+              </MenuItem>
+              <MenuItem value="firstSystem" sx={{ fontSize: '0.85rem' }}>
+                {t.onlyFirstSystem}
+              </MenuItem>
+              <MenuItem value="never" sx={{ fontSize: '0.85rem' }}>
+                {t.never}
+              </MenuItem>
+            </Select>
+          </FormControl>
         </Card>
         {/* Bracket groupings. Only meaningful once there are parts to group. */}
         {isEditMode && score.parts.length >= 2 && onStaffGroupsChange && (

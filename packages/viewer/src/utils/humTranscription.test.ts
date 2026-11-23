@@ -11,7 +11,6 @@ import {
   applyHumTranscriptionToScore,
   computeSingableGrid,
   mergePitchWobbles,
-  polishHumIdeaScore,
   snapHumNotesToGrid,
 } from './humTranscription';
 import { RecordedMidiNote } from './transcribe';
@@ -160,24 +159,6 @@ describe('snapHumNotesToGrid', () => {
     );
     expect(result[2]).toEqual({ midi: 64, onset: 2, duration: 2 });
   });
-
-  it('recovers onto the click beat after a single late breath without shifting the rest of the take', () => {
-    // 100 bpm (600ms quarter): note 3 arrives 150ms late, then notes 4 & 5 land right back on beats 3 and 4.
-    const qMs = 600;
-    const g = computeSingableGrid(qMs).gridQuarters;
-    const result = snapHumNotesToGrid(
-      [
-        note(60, 0, 540),
-        note(62, 600, 1140),
-        note(64, 1350, 1750), // late entry after breath
-        note(65, 1800, 2340), // recovered onto beat 3
-        note(67, 2400, 2940), // beat 4
-      ],
-      qMs,
-      g,
-    );
-    expect(result.map((n) => n.onset)).toEqual([0, 1, 2, 3, 4]);
-  });
 });
 
 describe('applyHumTranscriptionToScore', () => {
@@ -278,51 +259,5 @@ describe('applyHumTranscriptionToScore', () => {
   it('leaves the score unchanged when nothing was captured', () => {
     const score = emptyScore(120);
     expect(applyHumTranscriptionToScore(score, target, [], 100)).toBe(score);
-  });
-});
-
-describe('polishHumIdeaScore', () => {
-  const target = { partIndex: 0, staffIndex: 0 };
-
-  it('trims trailing empty measures and detects key signature with enharmonic respelling', () => {
-    const score = emptyScore(120, 4, 0);
-    // F major melody in bar 1: F4(65), G4(67), A4(69), Bb4(70), C5(72), A4(69), F4(65)
-    const recorded = applyHumTranscriptionToScore(
-      score,
-      target,
-      [
-        note(65, 0, 250),
-        note(67, 250, 500),
-        note(69, 500, 750),
-        note(70, 750, 1000),
-        note(72, 1000, 1250),
-        note(69, 1250, 1500),
-        note(65, 1500, 2000),
-      ],
-      100,
-    );
-
-    const polished = polishHumIdeaScore(recorded);
-    expect(polished.measureCount).toBe(1);
-    expect(polished.score.parts[0].staves[0].measures).toHaveLength(1);
-    expect(polished.noteCount).toBe(7);
-    expect(polished.keyFifths).toBe(-1); // F major (1 flat)
-    expect(polished.score.keySignature.fifths).toBe(-1);
-
-    // Check that MIDI 70 is respelled as B-flat (step 6, alter -1)
-    const bbNote = polished.score.parts[0].staves[0].measures[0].voices[0]
-      .flatMap((ns) => ns.notes)
-      .find((n) => n.pitch?.midiNumber === 70);
-    expect(bbNote?.pitch?.step).toBe(6);
-    expect(bbNote?.pitch?.alter).toBe(-1);
-  });
-
-  it('keeps at least one measure when a score has only rests', () => {
-    const score = emptyScore(100, 4, 0);
-    const polished = polishHumIdeaScore(score);
-    expect(polished.measureCount).toBe(1);
-    expect(polished.score.parts[0].staves[0].measures).toHaveLength(1);
-    expect(polished.noteCount).toBe(0);
-    expect(polished.medianMidi).toBeNull();
   });
 });

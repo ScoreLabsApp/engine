@@ -72,9 +72,8 @@ export interface ToolState {
   bend: Bend | null;
   vibrato: 'start' | 'stop' | 'single' | null;
   isInsertMode: boolean;
-  isRepitchMode: boolean;
 }
-export type { UserTier } from '@scorelabs/core';
+export type UserTier = 'free' | 'premium';
 
 export interface UserData {
   accessToken?: string;

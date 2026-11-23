@@ -1,15 +1,7 @@
+import { userGuidePath } from './content';
 import type { UserGuideLanguage } from './types';
 
 const PUBLIC_SITE = 'https://scorelabs.app';
-
-/** Kept here rather than importing `./content` so links don't pull all 5 guides (~240 KB) into the entry chunk. */
-const USER_GUIDE_SLUGS: Record<UserGuideLanguage, string> = {
-  en: 'user-guide',
-  ca: 'guia-d-usuari',
-  es: 'guia-de-usuario',
-  de: 'benutzerhandbuch',
-  fr: 'guide-utilisateur',
-};
 
 /**
  * The website the editor belongs to. Inside the website's editor that is the page embedding
@@ -39,7 +31,5 @@ export function userGuidePageUrl(language: string): string {
   const lang = (
     ['en', 'ca', 'es', 'de', 'fr'].includes(language) ? language : 'en'
   ) as UserGuideLanguage;
-  const slug = USER_GUIDE_SLUGS[lang];
-  const path = lang === 'en' ? `/${slug}` : `/${lang}/${slug}`;
-  return `${siteOrigin()}${path}`;
+  return `${siteOrigin()}${userGuidePath(lang)}`;
 }

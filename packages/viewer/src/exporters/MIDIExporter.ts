@@ -1,3 +1,4 @@
+import type * as MM from '@magenta/music';
 import { isUnpitchedInstrument, mixerChannel, resolveUnpitched } from '@scorelabs/core';
 
 import { effectiveMidiNumber } from '../../audio/performance/expressive';
@@ -6,124 +7,48 @@ import { Note } from '../../models/Note';
 import { NoteSet } from '../../models/NoteSet';
 import { Score } from '../../models/Score';
 
-export interface MidiExportNote {
-  pitch: number;
-  isDrum?: boolean;
-  instrument: number;
-  program: number;
-  quantizedStartStep: number;
-  quantizedEndStep: number;
-}
-
-export interface MidiExportControlChange {
-  time: number;
-  controlNumber: number;
-  /** Normalized 0–1 (multiplied by 127 when serialized to MIDI). */
-  controlValue: number;
-  instrument: number;
-  program: number;
-  isDrum?: boolean;
-}
-
-export interface MidiExportPitchBend {
-  time: number;
-  /** Signed 14-bit bend in -8192..8191 (0 = center). */
-  bend: number;
-  instrument: number;
-  program: number;
-}
-
-export interface MidiExportSequence {
-  qpm: number;
-  stepsPerQuarter: number;
-  timeSignature: { beats: number; beatType: number };
-  partNames: Map<number, string>;
-  notes: MidiExportNote[];
-  controlChanges: MidiExportControlChange[];
-  pitchBends: MidiExportPitchBend[];
-}
-
-const STEPS_PER_QUARTER = 24;
-const TICKS_PER_QUARTER = 480;
-const TICKS_PER_STEP = TICKS_PER_QUARTER / STEPS_PER_QUARTER; // 20
-const DEFAULT_VELOCITY = 80;
-
-interface TrackEvent {
-  tick: number;
-  order: number;
-  bytes: number[];
-}
-
-function encodeVlq(value: number): number[] {
-  let v = Math.max(0, Math.round(value));
-  const bytes = [v & 0x7f];
-  v >>>= 7;
-
-  while (v > 0) {
-    bytes.push((v & 0x7f) | 0x80);
-    v >>>= 7;
-  }
-
-  return bytes.reverse();
-}
-
-function uint16BE(v: number): number[] {
-  return [(v >> 8) & 0xff, v & 0xff];
-}
-
-function uint32BE(v: number): number[] {
-  return [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
-}
-
-function encodeTrackChunk(events: TrackEvent[]): number[] {
-  events.sort((a, b) => a.tick - b.tick || a.order - b.order);
-
-  const body: number[] = [];
-  let prevTick = 0;
-
-  for (const ev of events) {
-    const delta = Math.max(0, ev.tick - prevTick);
-    prevTick = ev.tick;
-    body.push(...encodeVlq(delta), ...ev.bytes);
-  }
-
-  // End-of-track meta event
-  body.push(0x00, 0xff, 0x2f, 0x00);
-
-  return [
-    0x4d,
-    0x54,
-    0x72,
-    0x6b, // "MTrk"
-    ...uint32BE(body.length),
-    ...body,
-  ];
-}
-
-function encodeAscii(str: string): number[] {
-  const bytes: number[] = [];
-
-  for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i);
-    bytes.push(code < 128 ? code : 0x3f);
-  }
-
-  return bytes;
-}
-
 /**
- * Pure-TypeScript Standard MIDI File (SMF Type 1) exporter.
- * Zero runtime dependencies (replaces @magenta/music's 2.5 MB bundle for MIDI export).
+ * MIDI Exporter using @magenta/music.
+ * Imported dynamically — @magenta/music bundles its own copy of Tone.js, so loading it
+ * eagerly would double up Tone.js on every page even when MIDI export is never used.
  */
 export class MIDIExporter {
-  public static buildSequence(score: Score): MidiExportSequence {
-    const qpm = score.bpm || 120;
-    const measureCount = score.getMeasureCount();
-    const partNames = new Map<number, string>();
-    const notes: MidiExportNote[] = [];
-    const controlChanges: MidiExportControlChange[] = [];
-    const pitchBends: MidiExportPitchBend[] = [];
+  public static async export(score: Score): Promise<Uint8Array> {
+    const mm = await import('@magenta/music');
 
+    // Create a NoteSequence with 24 steps per quarter note so feathered beams,
+    // tuplets, and 32nd/64th notes preserve their timing resolution.
+    const STEPS_PER_QUARTER = 24;
+    const ns = mm.sequences.createQuantizedNoteSequence(STEPS_PER_QUARTER);
+    ns.quantizationInfo = { stepsPerQuarter: STEPS_PER_QUARTER };
+    if (!ns.pitchBends) ns.pitchBends = [];
+
+    const qpm = score.bpm || 120;
+
+    // Set tempo from score
+    ns.tempos = [
+      {
+        time: 0,
+        qpm,
+      },
+    ];
+
+    let totalSteps = 0;
+    const measureCount = score.getMeasureCount();
+
+    // Calculate total steps based on the first part
+    if (score.parts.length > 0) {
+      for (let mIdx = 0; mIdx < measureCount; mIdx++) {
+        const beats =
+          score.measureMetadata[mIdx]?.timeSignature?.beats || score.timeSignature.beats;
+        const beatType =
+          score.measureMetadata[mIdx]?.timeSignature?.beatType || score.timeSignature.beatType;
+        totalSteps += Math.round(beats * (4 / beatType) * STEPS_PER_QUARTER);
+      }
+    }
+    ns.totalQuantizedSteps = totalSteps;
+
+    // Convert notes from all parts
     score.parts.forEach((part, pIdx: number) => {
       const isDrumPart = isUnpitchedInstrument(part.instrument);
       const mix = mixerChannel(score.mixer, part.id);
@@ -132,14 +57,12 @@ export class MIDIExporter {
       // MIDI is a deliverable, and a track at volume zero is a trap for whoever opens it.
       if (mix.muted) return;
 
-      partNames.set(pIdx, part.name || `Part ${pIdx + 1}`);
-
       const program = isDrumPart
         ? 0
         : (part.instrument?.midiProgram ??
           this.getProgramForInstrument(part.instrument?.name || ''));
 
-      this.pushMix(controlChanges, mix, pIdx, program, isDrumPart);
+      this.pushMix(ns, mix, pIdx, program, isDrumPart);
 
       const transposition = isDrumPart ? 0 : part.instrument?.transposition || 0;
 
@@ -188,14 +111,14 @@ export class MIDIExporter {
                   // A drum's MIDI number is which drum it is, not where it is drawn,
                   // and it belongs on the percussion channel. Sending the staff
                   // position instead turns a kit into an atonal melody.
-                  notes.push({
-                    pitch: Math.max(0, Math.min(127, baseMidi)),
+                  ns.notes!.push({
+                    pitch: baseMidi,
                     isDrum: isDrumPart || undefined,
                     instrument: pIdx,
                     program,
                     quantizedStartStep: startStep,
                     quantizedEndStep: endStep,
-                  });
+                  } as MM.NoteSequence.INote);
 
                   if (!isDrumPart) {
                     const microSemitones = effMidi - baseMidi;
@@ -206,58 +129,23 @@ export class MIDIExporter {
                         -8192,
                         Math.min(8191, Math.round(microSemitones * 4096)),
                       );
-                      pitchBends.push({
-                        time: startTimeSec,
-                        bend: bendVal,
-                        instrument: pIdx,
-                        program,
-                      });
-                      pitchBends.push({ time: endTimeSec, bend: 0, instrument: pIdx, program });
+                      this.pushPitchBend(ns, startTimeSec, bendVal, pIdx, program);
+                      this.pushPitchBend(ns, endTimeSec, 0, pIdx, program);
                     } else if (note.whammyBar) {
                       const spanSec = Math.max(0.02, endTimeSec - startTimeSec);
 
                       if (note.whammyBar === 'dive') {
-                        pitchBends.push({ time: startTimeSec, bend: 0, instrument: pIdx, program });
-                        pitchBends.push({
-                          time: startTimeSec + spanSec * 0.5,
-                          bend: -4096,
-                          instrument: pIdx,
-                          program,
-                        });
-                        pitchBends.push({
-                          time: startTimeSec + spanSec * 0.9,
-                          bend: -8192,
-                          instrument: pIdx,
-                          program,
-                        });
-                        pitchBends.push({ time: endTimeSec, bend: 0, instrument: pIdx, program });
+                        this.pushPitchBend(ns, startTimeSec, 0, pIdx, program);
+                        this.pushPitchBend(ns, startTimeSec + spanSec * 0.5, -4096, pIdx, program);
+                        this.pushPitchBend(ns, startTimeSec + spanSec * 0.9, -8192, pIdx, program);
+                        this.pushPitchBend(ns, endTimeSec, 0, pIdx, program);
                       } else if (note.whammyBar === 'scoop') {
-                        pitchBends.push({
-                          time: startTimeSec,
-                          bend: -4096,
-                          instrument: pIdx,
-                          program,
-                        });
-                        pitchBends.push({
-                          time: startTimeSec + spanSec * 0.4,
-                          bend: 0,
-                          instrument: pIdx,
-                          program,
-                        });
+                        this.pushPitchBend(ns, startTimeSec, -4096, pIdx, program);
+                        this.pushPitchBend(ns, startTimeSec + spanSec * 0.4, 0, pIdx, program);
                       } else if (note.whammyBar === 'dip') {
-                        pitchBends.push({ time: startTimeSec, bend: 0, instrument: pIdx, program });
-                        pitchBends.push({
-                          time: startTimeSec + spanSec * 0.25,
-                          bend: -4096,
-                          instrument: pIdx,
-                          program,
-                        });
-                        pitchBends.push({
-                          time: startTimeSec + spanSec * 0.5,
-                          bend: 0,
-                          instrument: pIdx,
-                          program,
-                        });
+                        this.pushPitchBend(ns, startTimeSec, 0, pIdx, program);
+                        this.pushPitchBend(ns, startTimeSec + spanSec * 0.25, -4096, pIdx, program);
+                        this.pushPitchBend(ns, startTimeSec + spanSec * 0.5, 0, pIdx, program);
                       }
                     }
                   }
@@ -273,175 +161,57 @@ export class MIDIExporter {
       });
     });
 
-    return {
-      qpm,
-      stepsPerQuarter: STEPS_PER_QUARTER,
-      timeSignature: {
-        beats: score.timeSignature.beats || 4,
-        beatType: score.timeSignature.beatType || 4,
-      },
-      partNames,
-      notes,
-      controlChanges,
-      pitchBends,
-    };
-  }
+    // Unquantize to get seconds-based timing for MIDI conversion
+    const unquantizedNs = mm.sequences.unquantizeSequence(ns);
 
-  public static async export(score: Score): Promise<Uint8Array> {
-    return this.encodeSequence(this.buildSequence(score));
-  }
-
-  public static encodeSequence(seq: MidiExportSequence): Uint8Array {
-    const secToTick = (sec: number) =>
-      Math.max(0, Math.round((sec * seq.qpm * TICKS_PER_QUARTER) / 60));
-
-    // Track 0: tempo & time signature conductor track
-    const usPerQuarter = Math.max(1, Math.round(60_000_000 / seq.qpm));
-    const beatTypePow = Math.max(0, Math.round(Math.log2(seq.timeSignature.beatType || 4)));
-    const conductorTrack = encodeTrackChunk([
-      {
-        tick: 0,
-        order: 0,
-        bytes: [
-          0xff,
-          0x51,
-          0x03,
-          (usPerQuarter >> 16) & 0xff,
-          (usPerQuarter >> 8) & 0xff,
-          usPerQuarter & 0xff,
-        ],
-      },
-      {
-        tick: 0,
-        order: 1,
-        bytes: [0xff, 0x58, 0x04, seq.timeSignature.beats & 0xff, beatTypePow & 0xff, 24, 8],
-      },
-    ]);
-
-    // Group events by part index
-    const partIndices = new Set<number>();
-    for (const n of seq.notes) partIndices.add(n.instrument);
-    for (const cc of seq.controlChanges) partIndices.add(cc.instrument);
-    for (const pb of seq.pitchBends) partIndices.add(pb.instrument);
-
-    const sortedParts = [...partIndices].sort((a, b) => a - b);
-    const tracks: number[][] = [conductorTrack];
-    let nextMelodicChannel = 0;
-
-    for (const pIdx of sortedParts) {
-      const partNotes = seq.notes.filter((n) => n.instrument === pIdx);
-      const partCCs = seq.controlChanges.filter((c) => c.instrument === pIdx);
-      const partBends = seq.pitchBends.filter((b) => b.instrument === pIdx);
-      const isDrum = partNotes.some((n) => n.isDrum) || partCCs.some((c) => c.isDrum);
-
-      let channel: number;
-
-      if (isDrum) {
-        channel = 9; // GM percussion channel 10 (0-indexed 9)
-      } else {
-        if (nextMelodicChannel === 9) nextMelodicChannel = 10;
-        channel = nextMelodicChannel % 16;
-        if (channel === 9) channel = 0;
-        nextMelodicChannel = (nextMelodicChannel + 1) % 16;
-      }
-
-      const events: TrackEvent[] = [];
-      const name = seq.partNames.get(pIdx);
-
-      if (name) {
-        const nameBytes = encodeAscii(name);
-        events.push({
-          tick: 0,
-          order: 0,
-          bytes: [0xff, 0x03, ...encodeVlq(nameBytes.length), ...nameBytes],
-        });
-      }
-
-      const program = partNotes[0]?.program ?? partCCs[0]?.program ?? partBends[0]?.program ?? 0;
-
-      if (!isDrum) {
-        events.push({ tick: 0, order: 0, bytes: [0xc0 | channel, program & 0x7f] });
-      }
-
-      for (const cc of partCCs) {
-        const val = Math.max(0, Math.min(127, Math.round(cc.controlValue * 127)));
-        events.push({
-          tick: secToTick(cc.time),
-          order: 0,
-          bytes: [0xb0 | channel, cc.controlNumber & 0x7f, val],
-        });
-      }
-
-      for (const pb of partBends) {
-        const raw = Math.max(0, Math.min(16383, Math.round(pb.bend + 8192)));
-        events.push({
-          tick: secToTick(pb.time),
-          order: 2,
-          bytes: [0xe0 | channel, raw & 0x7f, (raw >> 7) & 0x7f],
-        });
-      }
-
-      for (const n of partNotes) {
-        const startTick = n.quantizedStartStep * TICKS_PER_STEP;
-        const endTick = Math.max(startTick + 1, n.quantizedEndStep * TICKS_PER_STEP);
-        const pitch = n.pitch & 0x7f;
-        events.push({
-          tick: startTick,
-          order: 3,
-          bytes: [0x90 | channel, pitch, DEFAULT_VELOCITY],
-        });
-        events.push({ tick: endTick, order: 1, bytes: [0x80 | channel, pitch, 0] });
-      }
-
-      tracks.push(encodeTrackChunk(events));
+    if (ns.pitchBends && ns.pitchBends.length > 0) {
+      unquantizedNs.pitchBends = ns.pitchBends;
     }
 
-    // MThd header
-    const header = [
-      0x4d,
-      0x54,
-      0x68,
-      0x64, // "MThd"
-      ...uint32BE(6),
-      ...uint16BE(1), // Type 1 (multi-track)
-      ...uint16BE(tracks.length),
-      ...uint16BE(TICKS_PER_QUARTER),
-    ];
+    // Convert to MIDI bytes
+    return mm.sequenceProtoToMidi(unquantizedNs);
+  }
 
-    const totalLen = header.length + tracks.reduce((s, t) => s + t.length, 0);
-    const out = new Uint8Array(totalLen);
-    let offset = 0;
-    out.set(header, offset);
-    offset += header.length;
-
-    for (const track of tracks) {
-      out.set(track, offset);
-      offset += track.length;
-    }
-
-    return out;
+  private static pushPitchBend(
+    ns: MM.INoteSequence,
+    time: number,
+    bend: number,
+    instrument: number,
+    program: number,
+  ): void {
+    if (!ns.pitchBends) ns.pitchBends = [];
+    ns.pitchBends.push({
+      time,
+      bend,
+      instrument,
+      program,
+    } as MM.NoteSequence.IPitchBend);
   }
 
   /**
    * The part's level and stereo position, as the two controllers every sequencer reads:
    * CC7 channel volume and CC10 pan, both set once at the top of the track.
+   *
+   * `controlValue` has to be normalised 0-1 rather than the 0-127 its name suggests —
+   * the MIDI writer multiplies by 127 on its way out, so a raw 0-127 here would be
+   * written as garbage.
    */
   private static pushMix(
-    controlChanges: MidiExportControlChange[],
+    ns: MM.INoteSequence,
     mix: { volume: number; pan: number },
     instrument: number,
     program: number,
     isDrum: boolean,
   ): void {
     const cc = (controlNumber: number, value: number) =>
-      controlChanges.push({
+      ns.controlChanges!.push({
         time: 0,
         controlNumber,
         controlValue: Math.max(0, Math.min(127, Math.round(value))) / 127,
         instrument,
         program,
         isDrum: isDrum || undefined,
-      });
+      } as MM.NoteSequence.IControlChange);
 
     // Unity is CC7 100, the value a sequencer starts a track at, which leaves the top of
     // the range for the faders the mixer allows above unity.
@@ -479,9 +249,9 @@ export class MIDIExporter {
 
     const name = instrumentName.toLowerCase();
 
-    for (const [key, prog] of Object.entries(mapping)) {
-      if (name.includes(key)) return prog;
+    for (const key in mapping) {
+      if (name.includes(key)) return mapping[key];
     }
-    return 0; // Acoustic Grand Piano
+    return 0;
   }
 }

@@ -42,8 +42,6 @@ import {
   calculateDurationValue,
 } from './types.js';
 
-const EMPTY_LYRICS: Lyric[] = [];
-
 export class Note {
   constructor(
     public readonly duration: Duration,
@@ -322,27 +320,15 @@ export class Note {
    * still read now. It was passed through as it stood, so every consumer asked a string for
    * its `.text` and got nothing: the word `undefined` was set under each of those notes.
    */
-  private _allLyrics?: Lyric[];
-  private _durationValue?: number;
-
   get allLyrics(): Lyric[] {
-    if (this._allLyrics !== undefined) return this._allLyrics;
+    const stored =
+      this.lyrics && this.lyrics.length > 0 ? this.lyrics : this.lyric ? [this.lyric] : [];
 
-    const hasLyrics = this.lyrics && this.lyrics.length > 0;
-
-    if (!hasLyrics && !this.lyric) {
-      this._allLyrics = EMPTY_LYRICS;
-      return EMPTY_LYRICS;
-    }
-
-    const stored = hasLyrics ? this.lyrics! : [this.lyric!];
-    const normalized = stored.map((entry) => {
+    return stored.map((entry) => {
       const value: Lyric | string = entry;
 
       return typeof value === 'string' ? { text: value } : value;
     });
-    this._allLyrics = normalized;
-    return normalized;
   }
 
   /**
@@ -356,11 +342,7 @@ export class Note {
    * Get the duration value (quarter note = 1)
    */
   getDurationValue(): number {
-    if (this._durationValue !== undefined) return this._durationValue;
-    if (this.isGrace) {
-      this._durationValue = 0;
-      return 0;
-    }
+    if (this.isGrace) return 0;
 
     let val = calculateDurationValue(this.duration, this.dotCount);
 
@@ -369,13 +351,11 @@ export class Note {
     }
 
     if (this.nestedTuplets && this.nestedTuplets.length > 0) {
-      for (let i = 0; i < this.nestedTuplets.length; i++) {
-        const nt = this.nestedTuplets[i];
+      for (const nt of this.nestedTuplets) {
         val = val * (nt.normal / nt.actual);
       }
     }
 
-    this._durationValue = val;
     return val;
   }
 
@@ -852,6 +832,8 @@ export class Note {
       crossBarlineBeam: this.crossBarlineBeam || undefined,
       // Legacy field (optional)
       articulation: this.articulations.length > 0 ? this.articulations[0] : undefined,
+      _cx: (this as any)._cx,
+      _cy: (this as any)._cy,
     };
   }
 
@@ -1051,6 +1033,8 @@ export class Note {
       data.nestedTuplets,
       data.crossBarlineBeam,
     );
+    if (data._cx !== undefined) (note as any)._cx = data._cx;
+    if (data._cy !== undefined) (note as any)._cy = data._cy;
     return note;
   }
 }
@@ -1135,6 +1119,8 @@ export interface NoteJSON {
   frenchBeam?: boolean;
   nestedTuplets?: Tuplet[];
   crossBarlineBeam?: 'start' | 'stop' | boolean;
+  _cx?: number;
+  _cy?: number;
 }
 
 /** Field-by-field overrides accepted by {@link Note.copyWith}. */

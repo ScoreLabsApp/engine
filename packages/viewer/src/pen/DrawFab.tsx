@@ -1,11 +1,11 @@
 import { DragIndicator, HelpOutline, Redo, Undo } from '@mui/icons-material';
 import { Box, Divider, IconButton, Paper, Tooltip } from '@mui/material';
-import { Eraser, MousePointer2, PenLine } from 'lucide-react';
+import { MousePointer2, PenLine } from 'lucide-react';
 import React, { useRef, useState } from 'react';
 
 import { useTranslation } from '../contexts/LanguageContext';
 
-export type PenInputMode = 'write' | 'erase' | 'select';
+export type PenInputMode = 'write' | 'select';
 export type DockPosition = 'left' | 'center' | 'right';
 
 const DOCK_STORAGE_KEY = 'scorelabs.stylusDockPosition';
@@ -269,17 +269,6 @@ export function DrawFab({
             >
               <PenLine size={16} aria-hidden="true" />
               {t.penWriteMode}
-            </Box>
-            <Box
-              component="button"
-              type="button"
-              data-analytics-label="stylus_mode_erase"
-              aria-pressed={penInputMode === 'erase'}
-              onClick={() => onPenInputModeChange?.('erase')}
-              sx={segButtonSx(penInputMode === 'erase')}
-            >
-              <Eraser size={16} aria-hidden="true" />
-              {t.penEraseMode}
             </Box>
             <Box
               component="button"

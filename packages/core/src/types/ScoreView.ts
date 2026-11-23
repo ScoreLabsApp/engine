@@ -26,7 +26,6 @@ export type ViewLayoutOverride = Partial<
     | 'partMargin'
     | 'systemMargin'
     | 'partNameDisplay'
-    | 'hideStripStickyPartNames'
     | 'showMeasureNumbers'
     | 'measureNumberMode'
     | 'groupMultiMeasureRests'
@@ -50,7 +49,6 @@ export const VIEW_LAYOUT_OVERRIDE_KEYS: (keyof ViewLayoutOverride)[] = [
   'partMargin',
   'systemMargin',
   'partNameDisplay',
-  'hideStripStickyPartNames',
   'showMeasureNumbers',
   'measureNumberMode',
   'groupMultiMeasureRests',

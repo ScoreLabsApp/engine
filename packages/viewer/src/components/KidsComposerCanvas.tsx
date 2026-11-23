@@ -46,16 +46,9 @@ import {
 } from '../../models/types';
 import { NoteRenderer } from '../../rendering/NoteRenderer';
 import { StaffRenderer } from '../../rendering/StaffRenderer';
-import { LanguageProvider, useTranslation } from '../contexts/LanguageContext';
+import { LanguageProvider } from '../contexts/LanguageContext';
 import { KIDS_MUSIC_BLOCKS } from '../data/kidsMusicBlocks';
-import { pickPlural } from '../i18n/plural';
 import { trackNoteEntry } from '../services/analytics';
-import { fillTemplate, kidsBlockDescription, kidsBlockTitle } from '../utils/kidsBlockText';
-import {
-  blockSignaturesAtOffset,
-  getTransposeBounds,
-  measureSignature,
-} from '../utils/kidsGridCompiler';
 import { insertBlockMeasures, soundingMeasures } from '../utils/kidsStaves';
 import { ScoreCanvas } from './ScoreCanvas';
 
@@ -133,34 +126,20 @@ export interface KidsComposerCanvasProps {
 
 // ─── Category metadata (mirrors the data file's per-block accent colours) ──
 
-type CategoryLabelKey =
-  | 'kidsBlockCategoryBasics'
-  | 'blockCategoryMelody'
-  | 'blockCategoryRhythm'
-  | 'blockCategoryChords'
-  | 'blockCategoryFx'
-  | 'blockCategorySpecial';
-
-const CATEGORY_META: Record<
-  MusicBlockCategory,
-  { labelKey: CategoryLabelKey; emoji: string; color: string }
-> = {
-  basic: { labelKey: 'kidsBlockCategoryBasics', emoji: '🎼', color: '#D9A521' },
-  melody: { labelKey: 'blockCategoryMelody', emoji: '🎵', color: '#4A90D9' },
-  rhythm: { labelKey: 'blockCategoryRhythm', emoji: '🥁', color: '#E08A24' },
-  chord: { labelKey: 'blockCategoryChords', emoji: '🎹', color: '#4E9F5B' },
-  fx: { labelKey: 'blockCategoryFx', emoji: '✨', color: '#9B59B6' },
-  special: { labelKey: 'blockCategorySpecial', emoji: '⭐', color: '#D0021B' },
+const CATEGORY_META: Record<MusicBlockCategory, { label: string; emoji: string; color: string }> = {
+  basic: { label: 'Basics', emoji: '🎼', color: '#D9A521' },
+  melody: { label: 'Melody', emoji: '🎵', color: '#4A90D9' },
+  rhythm: { label: 'Rhythm', emoji: '🥁', color: '#E08A24' },
+  chord: { label: 'Chords', emoji: '🎹', color: '#4E9F5B' },
+  fx: { label: 'FX', emoji: '✨', color: '#9B59B6' },
+  special: { label: 'Special', emoji: '⭐', color: '#D0021B' },
 };
 
 /** Matches the 3 mood options offered at score-creation time. */
-const MOOD_META: Record<
-  MusicBlockMood,
-  { hintKey: 'kidsMoodHintHappy' | 'kidsMoodHintSad' | 'kidsMoodHintMysterious'; emoji: string }
-> = {
-  happy: { hintKey: 'kidsMoodHintHappy', emoji: '😄' },
-  sad: { hintKey: 'kidsMoodHintSad', emoji: '😢' },
-  mysterious: { hintKey: 'kidsMoodHintMysterious', emoji: '🔮' },
+const MOOD_META: Record<MusicBlockMood, { label: string; emoji: string }> = {
+  happy: { label: 'Happy', emoji: '😄' },
+  sad: { label: 'Sad', emoji: '😢' },
+  mysterious: { label: 'Mysterious', emoji: '🔮' },
 };
 
 // ─── Instrument picker (shown when adding another instrument) ─────────────
@@ -181,7 +160,70 @@ const INSTRUMENT_PICKER_OPTIONS: { preset: InstrumentPreset; emoji: string }[] =
 /** Cycled through as instruments are added, so each row reads distinctly. */
 const ROW_ACCENT_COLORS = ['#4A90D9', '#E08A24', '#4E9F5B', '#9B59B6', '#D0021B', '#2CA6A4'];
 
-// ─── Score bookkeeping helpers (pure block/signature logic lives in utils/kidsGridCompiler.ts) ──
+// ─── Score bookkeeping helpers (unchanged logic, just relocated) ──────────
+
+function measureSignature(measure: Measure): string {
+  return measure.voices
+    .map((voice) =>
+      voice
+        .map((noteSet) =>
+          noteSet.notes
+            .map(
+              (note) =>
+                `${note.duration}:${note.isRest ? 'rest' : (note.pitch?.midiNumber ?? 'none')}`,
+            )
+            .join('+'),
+        )
+        .join('|'),
+    )
+    .join('/');
+}
+
+/** Per-measure signatures for a block as if it had been transposed first — lets
+ * restoration recognise a placed block that was subsequently shifted up/down. */
+function blockSignaturesAtOffset(block: MusicBlock, offset: number): string[] {
+  return block.measures.map((data) => {
+    const measure = Measure.fromJSON(data);
+    return measureSignature(offset ? measure.transpose(offset) : measure);
+  });
+}
+
+/** MIDI 0–127 is the valid range the pitch-spelling model can represent;
+ * shifting a note outside it produces an invalid MIDI number. */
+const MIDI_MIN = 0;
+const MIDI_MAX = 127;
+
+/** Lowest/highest pitch actually used in a block, ignoring rests and markers. */
+function getBlockPitchRange(block: MusicBlock): { min: number; max: number } | null {
+  let min = Infinity;
+  let max = -Infinity;
+
+  for (const data of block.measures) {
+    for (const voice of data.voices ?? []) {
+      for (const noteSet of voice) {
+        for (const note of noteSet.notes) {
+          if (note.isRest || !note.pitch) continue;
+          if (note.pitch.midiNumber < min) min = note.pitch.midiNumber;
+          if (note.pitch.midiNumber > max) max = note.pitch.midiNumber;
+        }
+      }
+    }
+  }
+  return min === Infinity ? null : { min, max };
+}
+
+/** How far a block can be transposed in each direction: up to MAX_TRANSPOSE (5
+ * octaves), tightened whenever that would push a pitch outside the valid MIDI
+ * range (most relevantly downward, since the lowest catalog pitches sit only
+ * a few octaves above MIDI 0). */
+function getTransposeBounds(block: MusicBlock): { min: number; max: number } {
+  const range = getBlockPitchRange(block);
+  if (!range) return { min: -MAX_TRANSPOSE, max: MAX_TRANSPOSE };
+  return {
+    min: Math.max(-MAX_TRANSPOSE, MIDI_MIN - range.min),
+    max: Math.min(MAX_TRANSPOSE, MIDI_MAX - range.max),
+  };
+}
 
 /**
  * Recomputes every repeat-marker barline from scratch, based on where the
@@ -665,7 +707,6 @@ function TransposeArrows({
   disabledDown: boolean;
   label: string;
 }) {
-  const { t } = useTranslation();
   const btnSx = {
     flex: 1,
     minHeight: 0,
@@ -689,7 +730,7 @@ function TransposeArrows({
       }}
     >
       <IconButton
-        aria-label={fillTemplate(t.kidsTransposeUp, { name: label })}
+        aria-label={`Transpose ${label} up a semitone`}
         size="small"
         disabled={disabledUp}
         onPointerDown={(e) => e.stopPropagation()}
@@ -702,7 +743,7 @@ function TransposeArrows({
         <KeyboardArrowUp sx={{ fontSize: 16 }} />
       </IconButton>
       <IconButton
-        aria-label={fillTemplate(t.kidsTransposeDown, { name: label })}
+        aria-label={`Transpose ${label} down a semitone`}
         size="small"
         disabled={disabledDown}
         onPointerDown={(e) => e.stopPropagation()}
@@ -731,10 +772,9 @@ function PreviewPlayButton({
   disabled: boolean;
   onClick: () => void;
 }) {
-  const { t } = useTranslation();
   return (
     <IconButton
-      aria-label={fillTemplate(playing ? t.kidsStopPreview : t.kidsPlayAlone, { name: label })}
+      aria-label={playing ? `Stop ${label} preview` : `Play ${label} on its own`}
       size="small"
       disabled={disabled}
       onPointerDown={(e) => e.stopPropagation()}
@@ -966,7 +1006,6 @@ function DragGhost({
   y: number;
   zoomLevel: number;
 }) {
-  const { t } = useTranslation();
   const width = PLACED_BRICK_WIDTHS.get(block.id) ?? DEFAULT_BRICK_WIDTH;
 
   return (
@@ -994,7 +1033,7 @@ function DragGhost({
               lineHeight: 1.15,
             }}
           >
-            {kidsBlockTitle(t, block.id, block.title)}
+            {block.title}
           </Typography>
           {block.isRepeatMarker ? (
             <RepeatGlyph type={block.isRepeatMarker} height={PLACED_PREVIEW_H} />
@@ -1044,21 +1083,17 @@ function PlacedBrickCard({
   onTranspose: (delta: number) => void;
   onPreview: () => void;
 }) {
-  const { t, language } = useTranslation();
-  const title = kidsBlockTitle(t, item.id, item.title);
   const isMarker = !!block?.isRepeatMarker;
   const beats = BLOCK_BEATS.get(item.id) ?? 0;
   const badge = isMarker
     ? block!.isRepeatMarker === 'start'
-      ? t.kidsRepeatStartBadge
-      : t.kidsRepeatEndBadge
-    : fillTemplate(pickPlural(language, beats, t.kidsBeatCountOne, t.kidsBeatCountMany), {
-        count: formatBeats(beats),
-      });
+      ? 'Start'
+      : 'End'
+    : `${formatBeats(beats)} ${beats === 1 ? 'beat' : 'beats'}`;
   const a11ySubtitle = isMarker
     ? block!.isRepeatMarker === 'start'
-      ? t.kidsLoopStartsHere
-      : t.kidsLoopEndsHere
+      ? 'Loop starts here'
+      : 'Loop ends here'
     : `${badge} · #${index + 1}`;
 
   return (
@@ -1070,7 +1105,7 @@ function PlacedBrickCard({
       playing={playing}
       role="button"
       tabIndex={0}
-      ariaLabel={fillTemplate(t.kidsPlacedBlockA11y, { title, detail: a11ySubtitle })}
+      ariaLabel={`${item.title}. ${a11ySubtitle}. Press to select, drag to move, delete to remove.`}
       onPointerDown={onPointerDown}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -1093,7 +1128,7 @@ function PlacedBrickCard({
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
           {block && !isMarker && (
             <PreviewPlayButton
-              label={title}
+              label={item.title}
               playing={previewing}
               disabled={previewDisabled}
               onClick={onPreview}
@@ -1113,7 +1148,7 @@ function PlacedBrickCard({
               whiteSpace: 'nowrap',
             }}
           >
-            {title}
+            {item.title}
           </Typography>
           <Box
             sx={{
@@ -1146,7 +1181,7 @@ function PlacedBrickCard({
               transposeSemitones={item.transpose}
             />
             <TransposeArrows
-              label={title}
+              label={item.title}
               onUp={() => onTranspose(1)}
               onDown={() => onTranspose(-1)}
               disabledUp={item.transpose >= getTransposeBounds(block).max}
@@ -1158,7 +1193,7 @@ function PlacedBrickCard({
 
       {showDeleteButton && (
         <IconButton
-          aria-label={fillTemplate(t.kidsDeleteBlock, { name: title })}
+          aria-label={`Delete ${item.title}`}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
@@ -1209,18 +1244,13 @@ function LibraryBrickCard({
   onTranspose: (delta: number) => void;
   onPreview: () => void;
 }) {
-  const { t, language } = useTranslation();
-  const title = kidsBlockTitle(t, block.id, block.title);
-  const description = kidsBlockDescription(t, block.id, block.description);
   const isMarker = !!block.isRepeatMarker;
   const beats = BLOCK_BEATS.get(block.id) ?? 0;
   const badge = isMarker
     ? block.isRepeatMarker === 'start'
-      ? t.kidsRepeatStartBadge
-      : t.kidsRepeatEndBadge
-    : fillTemplate(pickPlural(language, beats, t.kidsBeatCountOne, t.kidsBeatCountMany), {
-        count: formatBeats(beats),
-      });
+      ? 'Start'
+      : 'End'
+    : `${formatBeats(beats)} ${beats === 1 ? 'beat' : 'beats'}`;
 
   return (
     <BrickShell
@@ -1228,7 +1258,7 @@ function LibraryBrickCard({
       dimmed={dimmed}
       role="button"
       tabIndex={0}
-      ariaLabel={fillTemplate(t.kidsLibraryBlockA11y, { title, description: description ?? '' })}
+      ariaLabel={`${block.title}. ${block.description ?? ''} Press Enter to add, or drag onto the song.`}
       onPointerDown={onPointerDown}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -1250,7 +1280,7 @@ function LibraryBrickCard({
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
           {!isMarker && (
             <PreviewPlayButton
-              label={title}
+              label={block.title}
               playing={previewing}
               disabled={previewDisabled}
               onClick={onPreview}
@@ -1270,7 +1300,7 @@ function LibraryBrickCard({
               whiteSpace: 'nowrap',
             }}
           >
-            {title}
+            {block.title}
           </Typography>
           <Box
             sx={{
@@ -1301,7 +1331,7 @@ function LibraryBrickCard({
               transposeSemitones={transposeSemitones}
             />
             <TransposeArrows
-              label={title}
+              label={block.title}
               onUp={() => onTranspose(1)}
               onDown={() => onTranspose(-1)}
               disabledUp={transposeSemitones >= getTransposeBounds(block).max}
@@ -1354,8 +1384,6 @@ function GridBrickCard({
   onTranspose: (delta: number) => void;
   onPreview: () => void;
 }) {
-  const { t } = useTranslation();
-  const title = kidsBlockTitle(t, item.id, item.title);
   const showPlay = width >= 40;
   const showTitle = width >= 66;
   const transposeBounds = block
@@ -1371,7 +1399,7 @@ function GridBrickCard({
       playing={playing}
       role="button"
       tabIndex={0}
-      ariaLabel={fillTemplate(t.kidsGridBlockA11y, { title })}
+      ariaLabel={`${item.title}. Press to select, drag to move, delete to remove.`}
       onPointerDown={onPointerDown}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
@@ -1396,7 +1424,7 @@ function GridBrickCard({
           <Box sx={{ display: 'flex', alignItems: 'center', gap: '4px', minHeight: 0 }}>
             {showPlay && block && !block.isRepeatMarker && (
               <PreviewPlayButton
-                label={title}
+                label={item.title}
                 playing={previewing}
                 disabled={previewDisabled}
                 onClick={onPreview}
@@ -1417,7 +1445,7 @@ function GridBrickCard({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {title}
+                {item.title}
               </Typography>
             )}
           </Box>
@@ -1455,7 +1483,7 @@ function GridBrickCard({
         >
           <IconButton
             size="small"
-            aria-label={fillTemplate(t.kidsTransposeDown, { name: title })}
+            aria-label={`Transpose ${item.title} down a semitone`}
             disabled={item.transpose <= transposeBounds.min}
             onClick={() => onTranspose(-1)}
             sx={{ width: 26, height: 26 }}
@@ -1475,7 +1503,7 @@ function GridBrickCard({
           </Typography>
           <IconButton
             size="small"
-            aria-label={fillTemplate(t.kidsTransposeUp, { name: title })}
+            aria-label={`Transpose ${item.title} up a semitone`}
             disabled={item.transpose >= transposeBounds.max}
             onClick={() => onTranspose(1)}
             sx={{ width: 26, height: 26 }}
@@ -1485,7 +1513,7 @@ function GridBrickCard({
           <Box sx={{ width: '1px', height: '18px', bgcolor: 'oklch(0.88 0.02 145)', mx: '2px' }} />
           <IconButton
             size="small"
-            aria-label={fillTemplate(t.kidsDeleteBlock, { name: title })}
+            aria-label={`Delete ${item.title}`}
             onClick={onDelete}
             sx={{ width: 26, height: 26, color: 'oklch(0.45 0.16 25)' }}
           >
@@ -1510,7 +1538,6 @@ function InstrumentRowHeader({
   onRemove: () => void;
   canRemove: boolean;
 }) {
-  const { t } = useTranslation();
   return (
     <Box
       sx={{
@@ -1542,7 +1569,7 @@ function InstrumentRowHeader({
       </Typography>
       {canRemove && (
         <IconButton
-          aria-label={fillTemplate(t.kidsRemoveInstrument, { name })}
+          aria-label={`Remove ${name}`}
           size="small"
           onClick={onRemove}
           sx={{ color: '#fff', width: 22, height: 22, bgcolor: 'rgba(255,255,255,.2)' }}
@@ -1594,7 +1621,6 @@ export function KidsComposerCanvas({
   audioPlayer,
   isPlaying,
 }: KidsComposerCanvasProps): React.JSX.Element {
-  const { t, language } = useTranslation();
   const [placed, setPlaced] = useState<PlacedBlock[]>([]);
   const [dragging, setDragging] = useState<MusicBlock | null>(null);
   const [dragOrigin, setDragOrigin] = useState<DragOrigin>(null);
@@ -2110,7 +2136,7 @@ export function KidsComposerCanvas({
         return;
       }
 
-      const instrument = PRESET_INSTRUMENTS[preset].withLanguage(language);
+      const instrument = PRESET_INSTRUMENTS[preset];
       const clef = instrument.preferredClefs[0] ?? Clef.Treble;
       const newPart = new Part(instrument.name, [new Staff(clef, [])], undefined, instrument);
 
@@ -2704,14 +2730,11 @@ export function KidsComposerCanvas({
         const q = search.toLowerCase();
         return (
           b.title.toLowerCase().includes(q) ||
-          kidsBlockTitle(t, b.id, b.title).toLowerCase().includes(q) ||
           b.category.toLowerCase().includes(q) ||
-          t[CATEGORY_META[b.category].labelKey].toLowerCase().includes(q) ||
-          (b.description ?? '').toLowerCase().includes(q) ||
-          (kidsBlockDescription(t, b.id, b.description) ?? '').toLowerCase().includes(q)
+          (b.description ?? '').toLowerCase().includes(q)
         );
       }),
-    [activeCategory, search, isBlockAvailable, t],
+    [activeCategory, search, isBlockAvailable],
   );
 
   const grouped = useMemo(() => {
@@ -2804,24 +2827,16 @@ export function KidsComposerCanvas({
             <Typography
               sx={{ fontWeight: 900, fontSize: '1.05rem', color: 'oklch(0.28 0.06 145)' }}
             >
-              {t.kidsBuildYourSong}
+              🧱 Build your song
             </Typography>
             <Typography variant="caption" sx={{ color: 'oklch(0.48 0.035 145)' }}>
               {isGridMode
-                ? fillTemplate(
-                    pickPlural(
-                      language,
-                      score.parts.length,
-                      t.kidsInstrumentsHintOne,
-                      t.kidsInstrumentsHintMany,
-                    ),
-                    { count: score.parts.length },
-                  )
+                ? `${score.parts.length} ${score.parts.length === 1 ? 'instrument' : 'instruments'} · drag blocks onto any row`
                 : selectedIndices.size > 1
-                  ? fillTemplate(t.kidsBlocksSelected, { count: selectedIndices.size })
+                  ? `${selectedIndices.size} blocks selected`
                   : placed.length === 0
-                    ? t.kidsEmptyTrackHint
-                    : `${fillTemplate(pickPlural(language, placed.length, t.kidsBlockCountOne, t.kidsBlockCountMany), { count: placed.length })} · ${fillTemplate(pickPlural(language, totalBeats, t.kidsBeatCountOne, t.kidsBeatCountMany), { count: formatBeats(totalBeats) })}`}
+                    ? 'Drag a block onto the track, or tap one to add it.'
+                    : `${placed.length} ${placed.length === 1 ? 'block' : 'blocks'} · ${formatBeats(totalBeats)} ${totalBeats === 1 ? 'beat' : 'beats'}`}
             </Typography>
           </Box>
           <Box
@@ -2834,7 +2849,7 @@ export function KidsComposerCanvas({
           >
             <Box ref={instrumentPickerRef} sx={{ position: 'relative' }}>
               <Button
-                aria-label={t.kidsAddAnotherInstrument}
+                aria-label="Add another instrument"
                 onClick={() => setInstrumentPickerOpen((open) => !open)}
                 startIcon={<Add />}
                 sx={{
@@ -2850,7 +2865,7 @@ export function KidsComposerCanvas({
                   '&:hover': { bgcolor: 'oklch(0.51 0.15 260)' },
                 }}
               >
-                {t.kidsAddInstrument}
+                Add instrument
               </Button>
               {instrumentPickerOpen && (
                 <Box
@@ -2875,7 +2890,7 @@ export function KidsComposerCanvas({
                       pb: 0.75,
                     }}
                   >
-                    {t.kidsAddAnInstrument}
+                    Add an instrument
                   </Typography>
                   <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
                     {INSTRUMENT_PICKER_OPTIONS.map(({ preset, emoji }) => (
@@ -2900,7 +2915,7 @@ export function KidsComposerCanvas({
                         }}
                       >
                         <span>{emoji}</span>
-                        <span>{PRESET_INSTRUMENTS[preset].withLanguage(language).name}</span>
+                        <span>{PRESET_INSTRUMENTS[preset].name}</span>
                       </Box>
                     ))}
                   </Box>
@@ -2910,7 +2925,7 @@ export function KidsComposerCanvas({
 
             {/* See score toggle button */}
             <Button
-              aria-label={showRealScore ? t.kidsHideRealScore : t.kidsSeeRealScore}
+              aria-label={showRealScore ? 'Hide real score' : 'See real score'}
               onClick={() => setShowRealScore((prev) => !prev)}
               startIcon={showRealScore ? <VisibilityOff /> : <MenuBook />}
               sx={{
@@ -2931,13 +2946,11 @@ export function KidsComposerCanvas({
                 },
               }}
             >
-              {showRealScore ? t.kidsHideScore : t.kidsSeeScore}
+              {showRealScore ? 'Hide score' : 'See score'}
             </Button>
             {!isGridMode && selectedIndices.size > 1 && (
               <IconButton
-                aria-label={fillTemplate(t.kidsDeleteSelectedBlocks, {
-                  count: selectedIndices.size,
-                })}
+                aria-label={`Delete ${selectedIndices.size} selected blocks`}
                 onClick={() => deleteBlocks([...selectedIndices])}
                 sx={{
                   minWidth: 44,
@@ -2953,7 +2966,7 @@ export function KidsComposerCanvas({
             )}
             {isGridMode && selectedGridBlock && (
               <IconButton
-                aria-label={t.kidsDeleteSelectedBlock}
+                aria-label="Delete selected block"
                 onClick={() =>
                   deleteGridBlock(selectedGridBlock.partIndex, selectedGridBlock.blockIndex)
                 }
@@ -2970,7 +2983,7 @@ export function KidsComposerCanvas({
               </IconButton>
             )}
             <IconButton
-              aria-label={t.zoomOut}
+              aria-label="Zoom out"
               onClick={zoomOut}
               disabled={zoomLevel <= ZOOM_MIN}
               sx={{
@@ -2983,7 +2996,7 @@ export function KidsComposerCanvas({
               <ZoomOut />
             </IconButton>
             <IconButton
-              aria-label={t.zoomIn}
+              aria-label="Zoom in"
               onClick={zoomIn}
               disabled={zoomLevel >= ZOOM_MAX}
               sx={{
@@ -2999,8 +3012,8 @@ export function KidsComposerCanvas({
               <IconButton
                 aria-label={
                   selectedIndices.size > 1
-                    ? fillTemplate(t.kidsDuplicateSelectedBlocks, { count: selectedIndices.size })
-                    : t.kidsDuplicateSelectedBlock
+                    ? `Duplicate ${selectedIndices.size} selected blocks`
+                    : 'Duplicate selected block'
                 }
                 onClick={duplicateSelection}
                 disabled={selectedIndices.size === 0}
@@ -3015,7 +3028,7 @@ export function KidsComposerCanvas({
               </IconButton>
             )}
             <IconButton
-              aria-label={t.undo}
+              aria-label="Undo"
               onClick={onUndo}
               disabled={!onUndo}
               sx={{
@@ -3028,7 +3041,7 @@ export function KidsComposerCanvas({
               <Undo />
             </IconButton>
             <IconButton
-              aria-label={t.kidsPlaySong}
+              aria-label="Play song"
               onClick={onPlay}
               disabled={!onPlay}
               sx={{
@@ -3049,7 +3062,7 @@ export function KidsComposerCanvas({
         {!isGridMode && (
           <Box sx={{ px: { xs: 3, sm: 5 }, pt: 2 }}>
             <InstrumentRowHeader
-              name={score.parts[0]?.name ?? t.kidsInstrumentFallback}
+              name={score.parts[0]?.name ?? 'Instrument'}
               color={ROW_ACCENT_COLORS[0]}
               onRemove={() => {}}
               canRemove={false}
@@ -3110,7 +3123,7 @@ export function KidsComposerCanvas({
                         mt: 1,
                       }}
                     >
-                      {t.kidsDropHint}
+                      Drag and drop blocks from the left menu
                     </Typography>
                   </Box>
                 </Box>
@@ -3367,7 +3380,7 @@ export function KidsComposerCanvas({
             <Box
               role="separator"
               aria-orientation="horizontal"
-              aria-label={t.kidsResizeScorePanel}
+              aria-label="Resize real score panel"
               onPointerDown={handleRealScoreResizeStart}
               sx={{
                 position: 'absolute',
@@ -3423,7 +3436,7 @@ export function KidsComposerCanvas({
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                 <IconButton
                   size="small"
-                  aria-label={t.kidsZoomOutScore}
+                  aria-label="Zoom out score"
                   onClick={() => setRealScoreZoom((z) => Math.max(0.4, z - 0.1))}
                   sx={{ width: 28, height: 28 }}
                 >
@@ -3436,7 +3449,7 @@ export function KidsComposerCanvas({
                 </Typography>
                 <IconButton
                   size="small"
-                  aria-label={t.kidsZoomInScore}
+                  aria-label="Zoom in score"
                   onClick={() => setRealScoreZoom((z) => Math.min(2.0, z + 0.1))}
                   sx={{ width: 28, height: 28 }}
                 >
@@ -3444,7 +3457,7 @@ export function KidsComposerCanvas({
                 </IconButton>
                 <IconButton
                   size="small"
-                  aria-label={t.kidsCloseScoreView}
+                  aria-label="Close real score view"
                   onClick={() => setShowRealScore(false)}
                   sx={{ width: 28, height: 28, ml: 1 }}
                 >
@@ -3453,8 +3466,9 @@ export function KidsComposerCanvas({
               </Box>
             </Box>
             <Box sx={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
-              {/* A read-only peek at the real notation, in the same language as the kids UI. */}
-              <LanguageProvider language={language}>
+              {/* Forced to English: this is a read-only peek at real notation embedded
+                  in the (always-English) kids UI, not a fully localized editor. */}
+              <LanguageProvider language="en">
                 <ScoreCanvas
                   score={score}
                   zoomLevel={realScoreZoom}
@@ -3505,12 +3519,12 @@ export function KidsComposerCanvas({
         >
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <Typography sx={{ fontWeight: 900, color: 'oklch(0.28 0.06 145)', fontSize: 15 }}>
-              {t.kidsPickABlock}
+              🧩 Pick a block
             </Typography>
           </Box>
           <TextField
             size="small"
-            placeholder={t.kidsSearchBlocks}
+            placeholder="Search blocks…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             InputProps={{
@@ -3524,7 +3538,7 @@ export function KidsComposerCanvas({
           />
           {kidsMood && (
             <Typography sx={{ fontSize: 11.5, color: 'text.secondary', fontWeight: 600 }}>
-              {MOOD_META[kidsMood].emoji} {t[MOOD_META[kidsMood].hintKey]}
+              {MOOD_META[kidsMood].emoji} Chords tuned for a {MOOD_META[kidsMood].label} mood
             </Typography>
           )}
           <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
@@ -3551,7 +3565,7 @@ export function KidsComposerCanvas({
                     minHeight: 26,
                   }}
                 >
-                  {meta.emoji} {t[meta.labelKey]}
+                  {meta.emoji} {meta.label}
                 </Box>
               );
             })}
@@ -3584,7 +3598,7 @@ export function KidsComposerCanvas({
                       mb: 0.5,
                     }}
                   >
-                    {meta.emoji} {t[meta.labelKey]}
+                    {meta.emoji} {meta.label}
                   </Typography>
                   <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                     {grouped[cat]!.map((block) => {
@@ -3649,7 +3663,7 @@ export function KidsComposerCanvas({
               variant="body2"
               sx={{ color: 'text.secondary', p: 2, textAlign: 'center', fontSize: 13 }}
             >
-              {search ? fillTemplate(t.kidsNoBlocksMatch, { search }) : t.kidsNoBlocksYet}
+              {search ? `No blocks match “${search}”` : 'No blocks here yet'}
             </Typography>
           )}
         </Box>
@@ -3681,7 +3695,7 @@ export function KidsComposerCanvas({
             whiteSpace: 'nowrap',
           }}
         >
-          {kidsBlockTitle(t, gridDragging.block.id, gridDragging.block.title)}
+          {gridDragging.block.title}
         </Box>
       )}
     </Box>

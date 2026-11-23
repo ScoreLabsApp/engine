@@ -19,8 +19,6 @@ export interface Tempo {
   duration: Duration;
   dotCount?: number;
   text?: string;
-  /** When true (and `text` is present), show only the tempo words without `♩ = BPM`. */
-  hideMetronome?: boolean;
   gradual?: 'ritardando' | 'accelerando';
   metricModulation?: MetricModulation;
 }

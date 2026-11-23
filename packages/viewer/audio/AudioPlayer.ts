@@ -1,7 +1,5 @@
 import {
-  DEFAULT_SOUND_BANK,
   MixerJSON,
-  SoundBankId,
   isUnpitchedInstrument,
   mixerChannel,
   mixerMaster,
@@ -19,42 +17,29 @@ import {
 import { NoteSet } from '../models/NoteSet';
 import { Pitch } from '../models/Pitch';
 import { Score } from '../models/Score';
-import { Articulation, PercussionMapEntry } from '../models/types';
-import {
-  ChannelDspChain,
-  buildChordAccompanimentEvents,
-  createInstrumentDspChain,
-} from './engine/ChannelDsp';
+import { PercussionMapEntry } from '../models/types';
 import { DrumKit, DrumVoice, GM_PERCUSSION, resolveDrumVoice } from './engine/DrumKit';
 import { DrumSampleBank } from './engine/DrumSampleBank';
 import { RawSoundfont, SampleInstrument } from './engine/SampleInstrument';
-import {
-  PlayableInstrument,
-  SampleArticulation,
-  SpessaInstrument,
-  SpessaSynthHost,
-  gmProgramForSound,
-} from './engine/SpessaInstrument';
 import { roomImpulseChannels } from './engine/roomImpulse';
-import {
-  isOrchestralStringSection,
-  soundfontGainFor,
-  soundfontNameFor,
-} from './engine/soundfontNames';
+import { soundfontNameFor } from './engine/soundfontNames';
 import { unlockRawAudioContextSync } from './iosAudioSession';
 import { buildPerformance } from './performance/buildPerformance';
 import { humanize } from './performance/humanize';
-import {
-  InstrumentProfile,
-  getInstrumentProfile,
-  withSectionStringProfile,
-} from './performance/instrumentProfiles';
+import { InstrumentProfile, getInstrumentProfile } from './performance/instrumentProfiles';
 import { mapAcrossTimings } from './performance/retime';
 import { Excitation, Performance, PerformanceNote } from './performance/types';
 
 export type { MeasureTiming } from './performance/types';
 
-type PlaybackEngine = 'samples';
+type AnyPolySynth =
+  | Tone.PolySynth<Tone.Synth>
+  | Tone.PolySynth<Tone.AMSynth>
+  | Tone.PolySynth<Tone.FMSynth>
+  | Tone.PolySynth<Tone.MembraneSynth>
+  | Tone.PolySynth<Tone.MonoSynth>;
+
+type PlaybackEngine = 'synth' | 'samples';
 
 /**
  * Acoustic space archetype inferred from the score's instrumentation:
@@ -196,11 +181,11 @@ export class AudioPlayer {
    * two sends on one channel and double its reverb.
    */
   private partSends: Map<number, Tone.Gain<'decibels'>> = new Map();
+  private partSynths: Map<number, AnyPolySynth> = new Map();
   private partSettings: Map<number, PartMix> = new Map();
   private customPartSettings: Set<number> = new Set();
+  private partInstruments: Map<number, Instrument> = new Map();
   private sampleInstruments: Map<string, SampleInstrument> = new Map();
-  /** Decoded RawSoundfont banks shared across parts on this player's AudioContext. */
-  private rawSoundfonts: Map<string, Promise<RawSoundfont>> = new Map();
   private drumKits: Map<number, DrumKit> = new Map();
   private drumSamples: DrumSampleBank | null = null;
 
@@ -237,27 +222,6 @@ export class AudioPlayer {
   private lastStartMeasure: number = 0;
   private lastMetronomeEnabled: boolean = false;
   private lastPlaybackSpeed: number = 100;
-
-  /** Per-part selected sound bank (default: `'spessasynth'`). */
-  private partSoundBanks: Map<number, SoundBankId> = new Map();
-  private spessaInstruments: Map<string, SpessaInstrument> = new Map();
-  private spessaHost: SpessaSynthHost | null = null;
-  private partDspChains: Map<number, ChannelDspChain> = new Map();
-
-  /** Optional A-B measure loop range (0-based inclusive) with practice tempo ramp. */
-  private loopRange: {
-    startMeasure: number;
-    endMeasure: number;
-    rampStepPercent: number;
-    maxSpeedPercent: number;
-  } | null = null;
-
-  /** Optional chord symbol auto-voicing accompaniment track (played via Spessa/FluidR3 piano). */
-  private chordPlaybackEnabled: boolean = false;
-  private chordAccompanimentInstrument: PlayableInstrument | null = null;
-
-  public static readonly DEFAULT_SF3_URL = '/samples/sf3/MuseScore_General.sf3';
-  public static readonly DEFAULT_SPESSA_WORKLET_URL = '/worklets/spessasynth_processor.min.js';
 
   constructor() {}
 
@@ -311,15 +275,7 @@ export class AudioPlayer {
 
   async init(): Promise<void> {
     this.unlockAudioContextSync();
-    const ctx = Tone.getContext();
-
-    // Tone defaults to 100 ms lookAhead, which adds ~150-200 ms of start delay on Play.
-    // 30 ms keeps Web Audio scheduling glitch-free while making Play feel immediate, and
-    // getVisualLatencyOffset() reads ctx.lookAhead directly so cursor sync stays exact.
-    if (typeof ctx.lookAhead === 'number' && ctx.lookAhead > 0.03) {
-      ctx.lookAhead = 0.03;
-    }
-    if (ctx.state !== 'running') {
+    if (Tone.getContext().state !== 'running') {
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
         Tone.start().catch(() => undefined),
@@ -455,13 +411,13 @@ export class AudioPlayer {
         sendScale: 1.0,
       },
       orchestral: {
-        rt60Scale: 1.32,
-        dampDeltaHz: -200,
-        preDelaySec: 0.026,
-        highpassHz: 165,
-        earlySpanSec: 0.09,
-        bloomSec: 0.03,
-        sendScale: 1.22,
+        rt60Scale: 1.22,
+        dampDeltaHz: -150,
+        preDelaySec: 0.025,
+        highpassHz: 170,
+        earlySpanSec: 0.085,
+        bloomSec: 0.026,
+        sendScale: 1.05,
       },
       choral: {
         rt60Scale: 1.42,
@@ -542,20 +498,6 @@ export class AudioPlayer {
   public setReverbLevel(level: 'low' | 'medium' | 'high'): void {
     this.reverbLevel = level;
     this.applyReverbSpaceParams();
-    const reverbRoomScale = this.spessaReverbRoomScale();
-    this.spessaInstruments.forEach((inst, key) => {
-      const m = key.match(/^part-(\d+)-/);
-      if (!m) return;
-      const partIndex = Number(m[1]);
-      const mix = this.partSettings.get(partIndex) ?? DEFAULT_PART_MIX;
-      inst.updateMix({
-        volumePercent: mix.volume,
-        pan: mix.pan,
-        reverb: mix.reverb,
-        muted: mix.muted,
-        reverbRoomScale,
-      });
-    });
   }
 
   public getEnsembleSpace(): EnsembleSpace {
@@ -571,9 +513,8 @@ export class AudioPlayer {
     Tone.getDestination().volume.value = percentToDb(percent);
   }
 
-  /** Retained for backwards compatibility; playback always uses sampled engines (Spessa/FluidR3). */
-  public setPlaybackEngine(_engine: string): void {
-    this.playbackEngine = 'samples';
+  public setPlaybackEngine(engine: PlaybackEngine): void {
+    this.playbackEngine = engine;
   }
 
   public getPlaybackEngine(): PlaybackEngine {
@@ -703,18 +644,11 @@ export class AudioPlayer {
       this.applyReverbSpaceParams();
     }
 
-    // Scale master bus headroom by active (non-empty) part count so large orchestral tuttis
-    // preserve dynamic contrast without crushing scores that carry silent/unused staves.
-    const activeParts = score.parts.filter((part) =>
-      part.staves.some((st) =>
-        st.measures.some((m) =>
-          m.voices.some((voice) => voice.some((ns) => !ns.isRest && ns.notes.length > 0)),
-        ),
-      ),
-    ).length;
-    const partCount = Math.max(1, activeParts || score.parts.length);
+    // Scale master bus headroom by active part count so large orchestral tuttis preserve
+    // dynamic contrast between mp and fff instead of saturating the master limiter.
+    const partCount = Math.max(1, score.parts.length);
     this.ensembleHeadroomGain =
-      partCount <= 2 ? 1 : Math.max(0.45, 1 / Math.pow(partCount / 2, 0.28));
+      partCount <= 2 ? 1 : Math.max(0.32, 1 / Math.pow(partCount / 2, 0.34));
     this.ensureMasterChain();
     const masterGainParam = (this.masterBus as unknown as { gain?: { value: number } } | null)
       ?.gain;
@@ -784,8 +718,6 @@ export class AudioPlayer {
     partIds.forEach((partId, partIndex) => {
       const hasExplicitChannel = Boolean(mixer?.channels && partId in mixer.channels);
       const channel = mixerChannel(mixer, partId);
-      const bank: SoundBankId = channel.soundBank ?? DEFAULT_SOUND_BANK;
-      this.partSoundBanks.set(partIndex, bank);
 
       if (hasExplicitChannel) {
         this.customPartSettings.add(partIndex);
@@ -805,106 +737,7 @@ export class AudioPlayer {
           reverb: existing?.reverb ?? channel.reverb,
         });
       }
-
-      // Sync live mix settings to any active SpessaSynth channel for this part.
-      const mix = this.partSettings.get(partIndex) ?? DEFAULT_PART_MIX;
-      const reverbRoomScale = this.spessaReverbRoomScale();
-      this.spessaInstruments.forEach((inst, key) => {
-        if (key.startsWith(`part-${partIndex}-`)) {
-          inst.updateMix({
-            volumePercent: mix.volume,
-            pan: mix.pan,
-            reverb: mix.reverb,
-            muted: mix.muted,
-            reverbRoomScale,
-          });
-        }
-      });
     });
-  }
-
-  private spessaReverbRoomScale(): number {
-    if (this.reverbLevel === 'low') return 0.45;
-    if (this.reverbLevel === 'high') return 1.2;
-
-    return 0.85;
-  }
-
-  public getPartSoundBank(partIndex: number): SoundBankId {
-    return this.partSoundBanks.get(partIndex) ?? DEFAULT_SOUND_BANK;
-  }
-
-  public setPartSoundBank(partIndex: number, bank: SoundBankId): void {
-    this.partSoundBanks.set(partIndex, bank);
-  }
-
-  /** Configure in-viewer A-B measure loop (0-based inclusive). Pass nulls to clear. */
-  public setLoopRange(
-    startMeasure: number | null,
-    endMeasure: number | null,
-    rampStepPercent: number = 0,
-    maxSpeedPercent: number = 100,
-  ): void {
-    if (
-      startMeasure === null ||
-      endMeasure === null ||
-      startMeasure < 0 ||
-      endMeasure < startMeasure
-    ) {
-      this.loopRange = null;
-      return;
-    }
-    this.loopRange = {
-      startMeasure,
-      endMeasure,
-      rampStepPercent: Math.max(0, rampStepPercent),
-      maxSpeedPercent: Math.max(20, Math.min(200, maxSpeedPercent)),
-    };
-  }
-
-  public getLoopRange(): {
-    startMeasure: number;
-    endMeasure: number;
-    rampStepPercent: number;
-    maxSpeedPercent: number;
-  } | null {
-    return this.loopRange ? { ...this.loopRange } : null;
-  }
-
-  public setChordPlaybackEnabled(enabled: boolean): void {
-    this.chordPlaybackEnabled = enabled;
-  }
-
-  public getChordPlaybackEnabled(): boolean {
-    return this.chordPlaybackEnabled;
-  }
-
-  /**
-   * Scrub playback: auditions all sounding notes at a given measure & beat offset
-   * for ~320ms without starting transport playback.
-   */
-  public scrubAtMeasure(score: Score, measureIndex: number, beatOffsetQuarters: number = 0): void {
-    const perf = this.ensurePerformance(score, 0, false, this.lastPlaybackSpeed);
-    const timing = perf.measureTimings.find((t) => t.measureIndex === measureIndex);
-    if (!timing) return;
-    const secPerQuarter = (timing.msPerQuarter || 500) / 1000;
-    const targetSec = timing.startTime + beatOffsetQuarters * secPerQuarter;
-    const now = Tone.getContext().rawContext.currentTime;
-
-    for (const note of perf.notes) {
-      if (note.startSec <= targetSec + 0.03 && note.startSec + note.durationSec > targetSec) {
-        const part = score.parts[note.partIndex];
-        const inst = part?.instrument || PRESET_INSTRUMENTS['piano'];
-        if (this.isPercussionInstrument(inst)) continue;
-        const section = isOrchestralStringSection(inst.sound, part?.name, this.ensembleSpace);
-        const playable = this.resolvePartPlayable(note.partIndex, inst, section);
-        const event = note.events[0];
-
-        if (playable && event) {
-          playable.play({ ...event, durationSec: 0.32, startSec: 0, ringUntilSec: undefined }, now);
-        }
-      }
-    }
   }
 
   getPartSettings(): Map<number, PartMix> {
@@ -913,12 +746,12 @@ export class AudioPlayer {
 
   // ------------------------------------------------------------------ samples
 
-  private getSoundfontInstrumentName(instrument: Instrument, section = false): string {
-    return soundfontNameFor(instrument.sound, { section });
+  private getSoundfontInstrumentName(instrument: Instrument): string {
+    return soundfontNameFor(instrument.sound);
   }
 
-  private getSampleKey(partIndex: number, instrument: Instrument, section = false): string {
-    const name = this.getSoundfontInstrumentName(instrument, section);
+  private getSampleKey(partIndex: number, instrument: Instrument): string {
+    const name = this.getSoundfontInstrumentName(instrument);
     return partIndex >= 0 ? `part-${partIndex}-${name}` : `preview-${name}`;
   }
 
@@ -1004,267 +837,62 @@ export class AudioPlayer {
     await loadPromise;
   }
 
-  /**
-   * Acoustic section-size weighting in dB for orchestral ensembles.
-   *
-   * After per-soundfont loudness normalization puts every single instrument on an
-   * equal `mf` footing, a real symphony orchestra still has ~12-16 violins per
-   * section against 1 solo clarinet or flute chair. Applying this acoustic weight
-   * on the instrument's pre-fader gain keeps mixer faders at 100% unity while
-   * giving string sections natural symphonic presence over single wind chairs,
-   * and gently taming multi-chair stacks (e.g. 4 horns or 3 flutes playing unison).
-   */
-  private orchestralWeightDb(
-    instrument: Instrument,
-    section: boolean,
-    space: EnsembleSpace,
-    chairCount: number,
-  ): number {
-    if (space !== 'orchestral') return 0;
-
-    let db = 0;
-
-    if (section) {
-      if (instrument.sound === InstrumentPreset.Violin) db += 2.5;
-      else if (
-        instrument.sound === InstrumentPreset.Viola ||
-        instrument.sound === InstrumentPreset.Cello
-      ) {
-        db += 1.8;
-      }
-    } else if (instrument.sound === InstrumentPreset.DoubleBass) {
-      db += 1.0;
-    } else if (instrument.family === InstrumentFamily.Woodwind) {
-      db -= 1.5;
-    }
-
-    // Multiple identical solo wind/brass chairs (e.g. 3 flutes, 4 horns) stack
-    // acoustically; attenuate per chair slightly so unison stacks don't swamp strings.
-    if (!section && chairCount >= 3) {
-      db -= Math.min(2.0, (chairCount - 2) * 0.75);
-    }
-
-    return db;
-  }
-
-  private connectThroughPartDsp(
-    partIndex: number,
-    instrument: Instrument,
-    ac: AudioContext,
-    destGain: GainNode,
-    profile: InstrumentProfile,
-  ): void {
-    const channel = this.getPartChannel(partIndex, profile);
-
-    try {
-      let dsp = this.partDspChains.get(partIndex);
-
-      if (!dsp) {
-        dsp = createInstrumentDspChain(ac, instrument.sound) ?? undefined;
-        if (dsp) {
-          this.partDspChains.set(partIndex, dsp);
-          Tone.connect(dsp.output, channel);
-        }
-      }
-      if (dsp) {
-        destGain.connect(dsp.input);
-      } else {
-        Tone.connect(destGain, channel);
-      }
-    } catch {
-      destGain.connect(ac.destination);
-    }
-  }
-
   private async ensureSampleInstrument(
     partIndex: number,
     instrument: Instrument,
-    section = false,
-    space: EnsembleSpace = this.ensembleSpace,
-    chairCount = 1,
   ): Promise<SampleInstrument> {
-    const key = this.getSampleKey(partIndex, instrument, section);
+    const key = this.getSampleKey(partIndex, instrument);
     const existing = this.sampleInstruments.get(key);
     if (existing) return existing;
 
     this.ensureMasterReverb();
-    const baseProfile = getInstrumentProfile(instrument);
-    const profile = section ? withSectionStringProfile(baseProfile, instrument.sound) : baseProfile;
+    const profile = getInstrumentProfile(instrument);
     const ac = Tone.getContext().rawContext as unknown as AudioContext;
     const destGain = ac.createGain();
-    const instrumentName = this.getSoundfontInstrumentName(instrument, section);
-    const weightDb = this.orchestralWeightDb(instrument, section, space, chairCount);
-    destGain.gain.value = soundfontGainFor(instrumentName) * Math.pow(10, weightDb / 20);
 
-    // Route through optional instrument DSP (guitar amp/cab, SATB formants) into the part channel.
-    this.connectThroughPartDsp(partIndex, instrument, ac, destGain, profile);
+    // Route the instrument into its part's channel so volume, mute and pan apply
+    // to sampled playback exactly as they do to the synth.
+    try {
+      Tone.connect(destGain, this.getPartChannel(partIndex, profile));
+    } catch {
+      destGain.connect(ac.destination);
+    }
 
-    const raw = await this.loadRawSoundfont(ac, instrumentName);
+    const instrumentName = this.getSoundfontInstrumentName(instrument);
+    const nameToUrl = (name: string) => this.soundfontUrl(name);
+    await this.preloadSoundfontAsset(nameToUrl(instrumentName));
+
+    let decodeTimeoutId: ReturnType<typeof setTimeout> | undefined;
+    const raw = (await Promise.race([
+      Soundfont.instrument(ac, instrumentName as Parameters<typeof Soundfont.instrument>[1], {
+        soundfont: 'FluidR3_GM',
+        format: 'mp3',
+        destination: destGain,
+        nameToUrl,
+      }),
+      new Promise<never>((_, reject) => {
+        decodeTimeoutId = setTimeout(
+          () => reject(new Error(`Soundfont load timed out: ${instrumentName}`)),
+          8000,
+        );
+      }),
+    ]).finally(() => {
+      if (decodeTimeoutId !== undefined) clearTimeout(decodeTimeoutId);
+    })) as unknown as RawSoundfont;
 
     const wrapped = new SampleInstrument(raw, ac, destGain, profile);
     this.sampleInstruments.set(key, wrapped);
     return wrapped;
   }
 
-  private async ensureSpessaInstrument(
-    partIndex: number,
-    instrument: Instrument,
-    section = false,
-  ): Promise<SpessaInstrument | null> {
-    const program = gmProgramForSound(instrument.sound, section);
-    const key = `part-${partIndex}-spessa-${program}`;
-    const existing = this.spessaInstruments.get(key);
-    if (existing) return existing;
-
-    const masterBus = this.ensureMasterChain();
-    const ac = Tone.getContext().rawContext as unknown as AudioContext;
-    const basePrefix = (
-      typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
-        ? import.meta.env.BASE_URL
-        : '/'
-    ).replace(/\/$/, '');
-
-    const host = await SpessaSynthHost.getOrCreate(
-      ac,
-      (node) => {
-        try {
-          Tone.connect(node, masterBus);
-        } catch {
-          node.connect(ac.destination);
-        }
-      },
-      `${basePrefix}${AudioPlayer.DEFAULT_SPESSA_WORKLET_URL}`,
-      `${basePrefix}${AudioPlayer.DEFAULT_SF3_URL}`,
-    );
-    if (!host) return null;
-    this.spessaHost = host;
-
-    const mix = this.partSettings.get(partIndex) ?? DEFAULT_PART_MIX;
-    const wrapped = new SpessaInstrument(host, partIndex, instrument.sound, program, {
-      volumePercent: mix.volume,
-      pan: mix.pan,
-      reverb: mix.reverb,
-      muted: mix.muted,
-      reverbRoomScale: this.spessaReverbRoomScale(),
-    });
-    this.spessaInstruments.set(key, wrapped);
-
-    return wrapped;
-  }
-
-  private resolvePartPlayable(
-    partIndex: number,
-    instrument: Instrument,
-    section: boolean,
-  ): PlayableInstrument | null {
-    const bank = this.getPartSoundBank(partIndex);
-
-    if (bank === 'spessasynth') {
-      const program = gmProgramForSound(instrument.sound, section);
-      const spessaKey = `part-${partIndex}-spessa-${program}`;
-      const sp = this.spessaInstruments.get(spessaKey);
-      if (sp) return sp;
-    }
-
-    // Fallback: FluidR3_GM SampleInstrument
-    if (this.playbackEngine === 'samples') {
-      const sf = this.sampleInstruments.get(this.getSampleKey(partIndex, instrument, section));
-
-      if (sf) {
-        return {
-          play: (ev, when) => sf.play(ev, when),
-          stop: () => sf.stopAll(),
-        };
-      }
-    }
-
-    return null;
-  }
-
-  /**
-   * Loads and decodes a soundfont bank once per AudioPlayer (AudioContext) and
-   * shares it across all parts that use the same GM patch. Each part's
-   * `SampleInstrument` rewires every note node to its own part channel gain, so
-   * a 39-part orchestra decodes ~11 unique banks instead of 39 copies.
-   */
-  private loadRawSoundfont(ac: AudioContext, instrumentName: string): Promise<RawSoundfont> {
-    const cacheKey = `${AudioPlayer.soundfontBase}::${instrumentName}`;
-    const existing = this.rawSoundfonts.get(cacheKey);
-    if (existing) return existing;
-
-    const nameToUrl = (name: string) => this.soundfontUrl(name);
-    const loadPromise = (async () => {
-      await this.preloadSoundfontAsset(nameToUrl(instrumentName));
-
-      let decodeTimeoutId: ReturnType<typeof setTimeout> | undefined;
-      return (await Promise.race([
-        Soundfont.instrument(ac, instrumentName as Parameters<typeof Soundfont.instrument>[1], {
-          soundfont: 'FluidR3_GM',
-          format: 'mp3',
-          destination: ac.destination,
-          nameToUrl,
-        }),
-        new Promise<never>((_, reject) => {
-          decodeTimeoutId = setTimeout(
-            () => reject(new Error(`Soundfont load timed out: ${instrumentName}`)),
-            20000,
-          );
-        }),
-      ]).finally(() => {
-        if (decodeTimeoutId !== undefined) clearTimeout(decodeTimeoutId);
-      })) as unknown as RawSoundfont;
-    })().catch((err) => {
-      this.rawSoundfonts.delete(cacheKey);
-      throw err;
-    });
-
-    this.rawSoundfonts.set(cacheKey, loadPromise);
-    return loadPromise;
-  }
-
   private async preloadSampleInstruments(score: Score): Promise<void> {
-    const space = inferEnsembleSpace(score);
-    const chairCounts = new Map<string, number>();
-
-    score.parts.forEach((part) => {
-      const inst = part.instrument || PRESET_INSTRUMENTS['piano'];
-      const key = inst.sound || inst.family || 'default';
-      chairCounts.set(key, (chairCounts.get(key) ?? 0) + 1);
-    });
-
-    const jobs: Array<Promise<unknown>> = [];
-
-    score.parts.forEach((part, partIndex) => {
-      const instrument = part.instrument || PRESET_INSTRUMENTS['piano'];
-      if (this.isPercussionInstrument(instrument)) return;
-      const bank = this.getPartSoundBank(partIndex);
-
-      const section = isOrchestralStringSection(instrument.sound, part.name, space);
-      const key = instrument.sound || instrument.family || 'default';
-      const chairCount = chairCounts.get(key) ?? 1;
-
-      if (bank === 'spessasynth') {
-        jobs.push(
-          this.ensureSpessaInstrument(partIndex, instrument, section).then<unknown>(
-            (sp) =>
-              sp ?? this.ensureSampleInstrument(partIndex, instrument, section, space, chairCount),
-          ),
-        );
-        return;
-      }
-
-      jobs.push(this.ensureSampleInstrument(partIndex, instrument, section, space, chairCount));
-    });
-
-    if (jobs.length === 0) return;
-
-    const results = await Promise.allSettled(jobs);
-    const succeeded = results.filter((r) => r.status === 'fulfilled').length;
-
-    if (succeeded === 0) {
-      const firstErr = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-      throw firstErr?.reason ?? new Error('All soundfont loads failed');
-    }
+    await Promise.all(
+      score.parts.map((part, partIndex) => {
+        const instrument = part.instrument || PRESET_INSTRUMENTS['piano'];
+        if (this.isPercussionInstrument(instrument)) return Promise.resolve();
+        return this.ensureSampleInstrument(partIndex, instrument);
+      }),
+    );
   }
 
   private getDrumKit(partIndex: number, profile: InstrumentProfile): DrumKit {
@@ -1363,6 +991,118 @@ export class AudioPlayer {
     return this.drumSamples !== null;
   }
 
+  // -------------------------------------------------------------------- synth
+
+  private getInstrumentSynth(instrument: Instrument): AnyPolySynth {
+    const sound = instrument.sound;
+
+    if (sound === InstrumentPreset.Piano) {
+      return new Tone.PolySynth(Tone.Synth, {
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.01, decay: 0.6, sustain: 0.18, release: 1.6 },
+      });
+    }
+    if (sound === InstrumentPreset.ElectricGuitar) {
+      return new Tone.PolySynth(Tone.FMSynth, {
+        harmonicity: 2,
+        modulationIndex: 8,
+        oscillator: { type: 'sawtooth' },
+        envelope: { attack: 0.02, decay: 0.35, sustain: 0.35, release: 0.9 },
+        modulation: { type: 'square' },
+        modulationEnvelope: { attack: 0.03, decay: 0.3, sustain: 0.4, release: 0.5 },
+      });
+    }
+    if (sound === InstrumentPreset.Guitar) {
+      return new Tone.PolySynth(Tone.Synth, {
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.01, decay: 0.45, sustain: 0.12, release: 1.1 },
+      });
+    }
+    if (
+      sound === InstrumentPreset.Violin ||
+      sound === InstrumentPreset.Cello ||
+      instrument.family === InstrumentFamily.String
+    ) {
+      return new Tone.PolySynth(Tone.FMSynth, {
+        harmonicity: 2.5,
+        modulationIndex: 12,
+        oscillator: { type: 'triangle' },
+        envelope: { attack: 0.1, decay: 0.25, sustain: 0.9, release: 1.6 },
+        modulation: { type: 'square' },
+        modulationEnvelope: { attack: 0.35, decay: 0.08, sustain: 0.85, release: 0.8 },
+      });
+    }
+    if (sound === InstrumentPreset.Bass) {
+      return new Tone.PolySynth(Tone.MonoSynth, {
+        oscillator: { type: 'sine' },
+        filter: { Q: 1, type: 'lowpass', rolloff: -24 },
+        envelope: { attack: 0.02, decay: 0.28, sustain: 0.7, release: 1.1 },
+        filterEnvelope: {
+          attack: 0.02,
+          decay: 0.25,
+          sustain: 0.25,
+          release: 0.9,
+          baseFrequency: 110,
+          octaves: 2.5,
+        },
+      });
+    }
+    if (sound === InstrumentPreset.Flute || instrument.family === InstrumentFamily.Woodwind) {
+      return new Tone.PolySynth(Tone.MonoSynth, {
+        oscillator: { type: 'sine' },
+        filter: { Q: 2, type: 'lowpass', rolloff: -12 },
+        envelope: { attack: 0.08, decay: 0.18, sustain: 0.9, release: 1.3 },
+        filterEnvelope: {
+          attack: 0.08,
+          decay: 0.25,
+          sustain: 0.75,
+          release: 1.2,
+          baseFrequency: 400,
+          octaves: 3.5,
+        },
+      });
+    }
+    if (sound === InstrumentPreset.Trumpet || instrument.family === InstrumentFamily.Brass) {
+      return new Tone.PolySynth(Tone.MonoSynth, {
+        oscillator: { type: 'sawtooth' },
+        filter: { Q: 4, type: 'lowpass', rolloff: -24 },
+        envelope: { attack: 0.04, decay: 0.18, sustain: 0.75, release: 0.8 },
+        filterEnvelope: {
+          attack: 0.03,
+          decay: 0.25,
+          sustain: 0.65,
+          release: 1.0,
+          baseFrequency: 900,
+          octaves: 3,
+        },
+      });
+    }
+    if (isUnpitchedInstrument(instrument)) {
+      return new Tone.PolySynth(Tone.MembraneSynth, {
+        pitchDecay: 0.04,
+        octaves: 6,
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.006, decay: 0.3, sustain: 0.02, release: 1.2 },
+      });
+    }
+    return new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.01, decay: 0.18, sustain: 0.4, release: 1.3 },
+    });
+  }
+
+  private setupPart(partIndex: number, instrument: Instrument): void {
+    this.partSynths.get(partIndex)?.dispose();
+
+    const profile = getInstrumentProfile(instrument);
+    const channel = this.getPartChannel(partIndex, profile);
+    const synth = this.getInstrumentSynth(instrument);
+    synth.connect(channel);
+
+    this.partSynths.set(partIndex, synth);
+    this.partInstruments.set(partIndex, instrument);
+  }
+
   // -------------------------------------------------------------- performance
 
   /**
@@ -1411,10 +1151,12 @@ export class AudioPlayer {
     const performance = this.ensurePerformance(score, 0, false, playbackSpeed);
     this.ensureMasterChain();
     this.ensureMasterReverb();
-    try {
-      await this.preloadSampleInstruments(score);
-    } catch (err) {
-      console.warn('Sample instrument preload failed:', err);
+    if (this.playbackEngine === 'samples') {
+      try {
+        await this.preloadSampleInstruments(score);
+      } catch {
+        this.playbackEngine = 'synth';
+      }
     }
     await this.primeDrumSamples(score, performance);
   }
@@ -1439,10 +1181,12 @@ export class AudioPlayer {
     await this.init();
     this.stop(false);
 
-    try {
-      await this.preloadSampleInstruments(score);
-    } catch (err) {
-      console.warn('Sample instrument preload failed:', err);
+    if (this.playbackEngine === 'samples') {
+      try {
+        await this.preloadSampleInstruments(score);
+      } catch {
+        this.playbackEngine = 'synth';
+      }
     }
 
     Tone.getTransport().stop();
@@ -1560,7 +1304,8 @@ export class AudioPlayer {
       number,
       {
         profile: InstrumentProfile;
-        playable: PlayableInstrument | null;
+        sampler: SampleInstrument | null;
+        synth: AnyPolySynth | null;
         kit: DrumKit | null;
         percussionMap?: PercussionMapEntry[];
       }
@@ -1572,21 +1317,35 @@ export class AudioPlayer {
       if (profile.excitation === Excitation.Percussive) {
         engines.set(partIndex, {
           profile,
-          playable: null,
+          sampler: null,
+          synth: null,
           kit: this.getDrumKit(partIndex, profile),
           percussionMap: score.parts[partIndex]?.percussionMap ?? percussionMapFor(instrument),
         });
         return;
       }
 
-      const isSection = isOrchestralStringSection(
-        instrument.sound,
-        score.parts[partIndex]?.name,
-        this.ensembleSpace,
-      );
-      const playable = this.resolvePartPlayable(partIndex, instrument, isSection);
+      const sampler =
+        this.playbackEngine === 'samples'
+          ? (this.sampleInstruments.get(this.getSampleKey(partIndex, instrument)) ?? null)
+          : null;
 
-      engines.set(partIndex, { profile, playable, kit: null });
+      let synth: AnyPolySynth | null = null;
+
+      if (!sampler) {
+        const existing = this.partInstruments.get(partIndex);
+
+        if (
+          !this.partSynths.has(partIndex) ||
+          existing?.sound !== instrument.sound ||
+          existing?.midiProgram !== instrument.midiProgram
+        ) {
+          this.setupPart(partIndex, instrument);
+        }
+        synth = this.partSynths.get(partIndex) ?? null;
+      }
+
+      engines.set(partIndex, { profile, sampler, synth, kit: null });
     });
 
     // Batch notes whose earliest event falls in the same 10ms onset window into a
@@ -1639,98 +1398,34 @@ export class AudioPlayer {
               return;
             }
 
-            if (engine.playable) {
+            if (engine.sampler) {
               try {
-                // Infer multi-articulation sample hint from the note's written articulations.
-                let articulation: SampleArticulation | undefined = event.articulation;
-
-                if (!articulation) {
-                  const arts = note.note.articulations ?? [];
-
-                  if (
-                    arts.includes(Articulation.Staccato) ||
-                    arts.includes(Articulation.Staccatissimo) ||
-                    arts.includes(Articulation.Spiccato)
-                  ) {
-                    articulation = 'staccato';
-                  } else if (arts.includes(Articulation.SnapPizzicato)) {
-                    articulation = 'pizzicato';
-                  } else if (arts.includes(Articulation.Stopped)) {
-                    articulation = 'muted';
-                  } else if (
-                    note.note.ornament &&
-                    String(note.note.ornament).toLowerCase().includes('tremolo')
-                  ) {
-                    articulation = 'tremolo';
-                  }
-                }
-                engine.playable.play(articulation ? { ...event, articulation } : event, at);
+                engine.sampler.play(event, at);
                 return;
               } catch {
-                // Ignore per-note sample playback error.
+                // Fall through to the synth below.
               }
+            }
+
+            if (engine.synth) {
+              const baseCents = event.pitchCurve?.[0]?.cents ?? 0;
+              const freq = 440 * Math.pow(2, (event.midi + baseCents / 100 - 69) / 12);
+              const effectiveDur =
+                !event.choke && event.ringUntilSec != null
+                  ? Math.max(event.durationSec, event.ringUntilSec - event.startSec)
+                  : event.durationSec;
+              const brightnessFactor =
+                event.brightness != null
+                  ? Math.max(0.6, Math.min(1.25, Math.sqrt(event.brightness)))
+                  : 1;
+              const velocity = Math.max(0.02, Math.min(1, event.velocity * brightnessFactor));
+
+              engine.synth.triggerAttackRelease(freq, effectiveDur, at, velocity);
             }
           });
         }
       }, batch.base);
     });
-
-    // Optional chord symbol auto-voicing accompaniment track (played via SpessaSynth/FluidR3 piano).
-    if (this.chordPlaybackEnabled) {
-      const chordEvents = buildChordAccompanimentEvents(score, performance.measureTimings);
-
-      if (chordEvents.length > 0) {
-        const piano = PRESET_INSTRUMENTS['piano'];
-        const chordInst =
-          this.chordAccompanimentInstrument ?? this.resolvePartPlayable(0, piano, false) ?? null;
-
-        if (!chordInst) {
-          void this.ensureSpessaInstrument(14, piano, false).then((inst) => {
-            if (inst) this.chordAccompanimentInstrument = inst;
-          });
-        }
-
-        for (const ev of chordEvents) {
-          if (ev.startSec <= skipThroughSec) continue;
-          transport.schedule((time: number) => {
-            const target = this.chordAccompanimentInstrument ?? chordInst;
-            target?.play(ev, time);
-          }, ev.startSec);
-        }
-      }
-    }
-
-    // Optional in-viewer A-B measure loop (with practice tempo ramp).
-    if (live && this.loopRange) {
-      const {
-        startMeasure: loopA,
-        endMeasure: loopB,
-        rampStepPercent,
-        maxSpeedPercent,
-      } = this.loopRange;
-      const startTiming = performance.measureTimings.find((t) => t.measureIndex === loopA);
-      const endTiming = performance.measureTimings.find((t) => t.measureIndex === loopB);
-
-      if (startTiming && endTiming) {
-        const loopEndSec = endTiming.startTime + endTiming.duration;
-        transport.schedule(
-          () => {
-            if (!this.isPlaying || !this.loopRange) return;
-            if (rampStepPercent > 0 && this.lastPlaybackSpeed < maxSpeedPercent) {
-              const nextSpeed = Math.min(maxSpeedPercent, this.lastPlaybackSpeed + rampStepPercent);
-              this.retimePlayback(score, nextSpeed, metronomeEnabled);
-              const updatedStart = this.performance?.measureTimings.find(
-                (t) => t.measureIndex === loopA,
-              );
-              Tone.getTransport().seconds = updatedStart?.startTime ?? 0;
-            } else {
-              Tone.getTransport().seconds = startTiming.startTime;
-            }
-          },
-          Math.max(0.05, loopEndSec - 0.01),
-        );
-      }
-    }
   }
 
   // ------------------------------------------------------------------ control
@@ -1753,6 +1448,14 @@ export class AudioPlayer {
   public silence(): void {
     const now = Tone.now();
 
+    this.partSynths.forEach((synth) => {
+      try {
+        synth.releaseAll(now);
+      } catch {
+        // Ignore errors during silence-all.
+      }
+    });
+
     this.sampleInstruments.forEach((instrument) => {
       try {
         instrument.stopAll();
@@ -1760,22 +1463,6 @@ export class AudioPlayer {
         // Ignore errors during stop.
       }
     });
-
-    if (this.spessaHost) {
-      try {
-        this.spessaHost.stopAll();
-      } catch {
-        // Ignore errors during stop.
-      }
-    }
-
-    if (this.chordAccompanimentInstrument) {
-      try {
-        this.chordAccompanimentInstrument.stop();
-      } catch {
-        // Ignore.
-      }
-    }
 
     this.activeTempSynths.forEach((s) => {
       try {
@@ -1984,23 +1671,43 @@ export class AudioPlayer {
         return;
       }
 
-      const ac = Tone.getContext().rawContext as unknown as AudioContext;
-      const previewEvent = {
-        midi: soundingMidi,
-        startSec: 0,
-        durationSec: safeDurationMs / 1000,
-        velocity: 0.8,
-      };
-
-      const spessa = await this.ensureSpessaInstrument(-1, inst);
-
-      if (spessa) {
-        spessa.play(previewEvent, ac.currentTime);
-        return;
+      if (this.playbackEngine === 'samples') {
+        try {
+          const sampler = await this.ensureSampleInstrument(-1, inst);
+          sampler.play(
+            {
+              midi: soundingMidi,
+              startSec: 0,
+              durationSec: safeDurationMs / 1000,
+              velocity: 0.8,
+            },
+            (Tone.getContext().rawContext as unknown as AudioContext).currentTime,
+          );
+          return;
+        } catch {
+          console.warn('SoundFont preview failed. Falling back to synth preview.');
+        }
       }
 
-      const sampler = await this.ensureSampleInstrument(-1, inst);
-      sampler.play(previewEvent, ac.currentTime);
+      // Straight out: the reverb is a fully-wet return now, so connecting a preview to it
+      // would play the tail with none of the note.
+      const synth = this.getInstrumentSynth(inst);
+      synth.toDestination();
+      this.activeTempSynths.add(synth);
+
+      const freq = 440 * Math.pow(2, (soundingMidi - 69) / 12);
+      synth.triggerAttackRelease(freq, safeDurationMs / 1000, Tone.now());
+
+      setTimeout(() => {
+        try {
+          if (this.activeTempSynths.has(synth)) {
+            synth.dispose();
+            this.activeTempSynths.delete(synth);
+          }
+        } catch {
+          // Ignore disposal errors.
+        }
+      }, safeDurationMs + 1500);
     } catch {
       // Audio preview failures are never worth interrupting note entry for.
     }

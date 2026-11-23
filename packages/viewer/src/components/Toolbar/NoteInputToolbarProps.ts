@@ -29,8 +29,6 @@ import {
   Slide,
   ViewMode,
 } from '../../../models/types';
-import type { ViewerTranslationKey } from '../../i18n/translations/en';
-import type { PaletteItemConfig } from './PaletteConfig';
 
 export type SelectedHarmonic = { type: unknown } | null;
 export type SelectedBend = { alter: number } | null;
@@ -219,9 +217,6 @@ export interface NoteInputToolbarProps {
   onAddHandBracket?: (hand: 'LH' | 'RH') => void;
   isPickup?: boolean;
   onPickupChange?: (isPickup: boolean) => void;
-  /** Whether the floating Quick Actions toolbar is hidden by the user. */
-  quickActionsHidden?: boolean;
-  onToggleQuickActionsHidden?: () => void;
   selectedFret?: number;
   onFretChange?: (fret: number) => void;
   selectedString?: number;
@@ -463,9 +458,6 @@ export interface NoteInputToolbarProps {
   isInsertMode?: boolean;
   onShortcuts?: () => void;
   onToggleInsertMode?: (isInsert: boolean) => void;
-  isRepitchMode?: boolean;
-  onToggleRepitchMode?: (isRepitch: boolean) => void;
-  onFlipDirection?: () => void;
   isEngraveMode?: boolean;
   onToggleEngraveMode?: (isEngrave: boolean) => void;
   isSystemLocked?: boolean;
@@ -510,7 +502,6 @@ export interface NoteInputToolbarProps {
   ignoreOctaves?: boolean;
   onIgnoreOctavesToggle?: (val: boolean) => void;
   playbackTime?: number;
-  subscribePlaybackTime?: (listener: (time: number) => void) => () => void;
   totalDuration?: number;
   onSeek?: (time: number) => void;
   trackedNotes?: TrackedNote[];
@@ -538,21 +529,24 @@ export interface NoteInputToolbarProps {
   onSelectView?: (viewId: string) => void;
   onEditViews?: () => void;
 
+  /* eslint-disable @typescript-eslint/no-explicit-any */
   // Refactoring - Common Config Props
-  DURATIONS_CONFIG?: PaletteItemConfig<NoteDuration>[];
-  ACCIDENTALS_CONFIG?: PaletteItemConfig<Accidental>[];
-  NOTEHEADS_CONFIG?: PaletteItemConfig<NoteheadShape>[];
-  COLORS_CONFIG?: PaletteItemConfig<string>[];
-  DYNAMICS_CONFIG?: PaletteItemConfig<string>[];
-  ORNAMENTS_CONFIG?: PaletteItemConfig<Ornament>[];
-  ARTICULATIONS_CONFIG?: PaletteItemConfig<Articulation>[];
+  DURATIONS_CONFIG?: any;
+  ACCIDENTALS_CONFIG?: any;
+  NOTEHEADS_CONFIG?: any;
+  COLORS_CONFIG?: any;
+  DYNAMICS_CONFIG?: any;
+  ORNAMENTS_CONFIG?: any;
+  ARTICULATIONS_CONFIG?: any;
   handlePremiumAction?: (action: () => void, featureId?: string) => void;
   isFeaturePremium?: (featureId?: string) => boolean;
   engravedButtonStyle?: SxProps<Theme>;
-  getItemTooltip?: (item: PaletteItemConfig<unknown>) => string;
+  getItemTooltip?: (item: any) => string;
   advancedPalette?: boolean;
   collapsePalette?: boolean;
-  t?: ViewerTranslationKey;
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  t?: any; // Translation object — intentionally permissive
+  /* eslint-enable @typescript-eslint/no-explicit-any */
 
   /** True when the score is in "kids" mode — shows only the Blocks palette. */
   isKidsMode?: boolean;

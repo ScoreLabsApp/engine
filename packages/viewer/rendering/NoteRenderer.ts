@@ -300,24 +300,6 @@ export interface StaffTextBox {
   bottom: number;
 }
 
-const staffNoteLayoutsCache = new WeakMap<StaffLayout, NoteLayout[]>();
-
-function getStaffNoteLayouts(staffLayout: StaffLayout): NoteLayout[] {
-  let cached = staffNoteLayoutsCache.get(staffLayout);
-
-  if (!cached) {
-    cached = [];
-    const mls = staffLayout.measureLayouts;
-
-    for (let i = 0; i < mls.length; i++) {
-      const nls = mls[i].noteLayouts;
-      for (let j = 0; j < nls.length; j++) cached.push(nls[j]);
-    }
-    staffNoteLayoutsCache.set(staffLayout, cached);
-  }
-  return cached;
-}
-
 export class NoteRenderer {
   /**
    * The side each slur still open at the end of a system was drawn on, so its continuation on
@@ -1021,7 +1003,6 @@ export class NoteRenderer {
     const ls = this.staffLineSpacing;
 
     const barsRest = noteSet.isRest && noteLayout.isWholeBarRest === true;
-    if (barsRest && this.config.hideEmptyMeasureRests) return;
     const drawnRestDuration = barsRest
       ? noteSet.duration === Duration.Longa
         ? Duration.Longa
@@ -1194,13 +1175,8 @@ export class NoteRenderer {
       : stemTopY;
 
     if (noteSet.isRest) {
-      // Hidden by the user, printed once for every voice by the voice that keeps it,
-      // or suppressed in empty measures while handwriting with a stylus.
-      if (
-        firstNote.noteheadDisplay?.hidden ||
-        noteLayout.restSharedWithVoice !== undefined ||
-        (barsRest && this.config.hideEmptyMeasureRests)
-      ) {
+      // Hidden by the user, or printed once for every voice by the voice that keeps it.
+      if (firstNote.noteheadDisplay?.hidden || noteLayout.restSharedWithVoice !== undefined) {
         return;
       }
 
@@ -4262,7 +4238,7 @@ export class NoteRenderer {
     const staffYLine = staffLayout.y;
     const lyricsYOffset = staffLayout.lyricsYOffset;
 
-    for (const noteLayout of getStaffNoteLayouts(staffLayout)) {
+    for (const noteLayout of staffLayout.measureLayouts.flatMap((ml) => ml.noteLayouts)) {
       const firstNote = noteLayout.noteSet.notes[0];
       if (!firstNote?.romanNumeral) continue;
       const x = noteLayout.x;
@@ -5085,7 +5061,7 @@ export class NoteRenderer {
     if (this.config.scoreType === 'chordChart') return;
 
     const staffYLine = staffLayout.y;
-    const noteLayouts = getStaffNoteLayouts(staffLayout);
+    const noteLayouts = staffLayout.measureLayouts.flatMap((ml) => ml.noteLayouts);
     if (noteLayouts.length === 0) return;
 
     const left = staffLayout.x - staffLayout.preMeasureLayout.width;
@@ -5098,7 +5074,7 @@ export class NoteRenderer {
     if (this.config.scoreType === 'chordChart') return;
 
     const staffYLine = staffLayout.y;
-    const noteLayouts = getStaffNoteLayouts(staffLayout);
+    const noteLayouts = staffLayout.measureLayouts.flatMap((ml) => ml.noteLayouts);
     if (noteLayouts.length === 0) return;
 
     const left = staffLayout.x - staffLayout.preMeasureLayout.width;
@@ -6694,7 +6670,7 @@ export class NoteRenderer {
     const placementOf = (nl: NoteLayout): DynamicPlacement =>
       this.ownDynamicPlacement(staffLayout, nl) ?? this.dynamicPlacement;
 
-    const allNoteLayouts = getStaffNoteLayouts(staffLayout);
+    const allNoteLayouts = staffLayout.measureLayouts.flatMap((ml) => ml.noteLayouts);
     const reach = NoteRenderer.hairpinReach(
       [...allNoteLayouts].sort((a, b) => a.x - b.x),
       staffLayout.x + staffLayout.width,
@@ -6884,7 +6860,7 @@ export class NoteRenderer {
     // Spans between pairs of notes, drawn once the stems on both are placed.
     this.drawTremoloSpans(staffLayout);
 
-    const allNoteLayouts = getStaffNoteLayouts(staffLayout);
+    const allNoteLayouts = staffLayout.measureLayouts.flatMap((ml) => ml.noteLayouts);
     const sortedLayouts = [...allNoteLayouts].sort((a, b) => a.x - b.x);
     const crossSlurs = this.crossStaffSlurs(staffLayout, siblings);
     const belowAnother =
@@ -7842,7 +7818,7 @@ export class NoteRenderer {
 
   /** Hairpins and the lines after them — the second phase of `drawStaffConnections`. */
   private drawStaffSpans(staffLayout: StaffLayout): void {
-    const allNoteLayouts = getStaffNoteLayouts(staffLayout);
+    const allNoteLayouts = staffLayout.measureLayouts.flatMap((ml) => ml.noteLayouts);
     this.wordsOnStaff = allNoteLayouts.flatMap((nl) => {
       const text = nl.noteSet.notes[0]?.staffText;
       return text ? [{ x: nl.x, text }] : [];

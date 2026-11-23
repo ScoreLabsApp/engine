@@ -74,29 +74,27 @@ export function usePaletteSearchItems(
 
   return useMemo(() => {
     if (!enabled) return NO_ITEMS;
-    const dict = t as unknown as Record<string, string>;
-    const propsMap = props as unknown as Record<string, unknown>;
     const items: SearchablePaletteItem[] = [];
 
     const getKeywords = (configKw: string[] = [], id: string): string[] => {
-      const translatedKw = dict[`searchKeywords_${id}`] || '';
+      const translatedKw = (t as any)[`searchKeywords_${id}`] || '';
       const tKwArr = translatedKw.split(',').map((s: string) => s.trim());
       const arr = [...configKw, ...tKwArr].map((s) => s.trim()).filter((s) => s.length > 0);
       return Array.from(new Set(arr));
     };
 
-    const addFromConfig = <T = unknown,>(
-      configList: PaletteItemConfig<T>[],
+    const addFromConfig = (
+      configList: PaletteItemConfig<any>[],
       category: string,
-      actionFn?: (val: T) => void,
-      getLabel?: (id: string, val: T | undefined) => string,
-      getIcon?: (id: string, val: T | undefined, label?: string) => React.ReactNode,
+      actionFn?: (val: any) => void,
+      getLabel?: (id: string, val: any) => string,
+      getIcon?: (id: string, val: any, label?: string) => React.ReactNode,
     ) => {
       configList.forEach((config) => {
         let action: (() => void) | undefined;
 
         if (config.actionKey) {
-          const fn = propsMap[config.actionKey] as ((arg?: unknown) => void) | undefined;
+          const fn = (props as any)[config.actionKey];
           // Same rule as the palette: no save handler, no save entry.
           if ((config.id === 'saveScore' || config.id === 'duplicateScore') && !fn) return;
           if (
@@ -107,13 +105,12 @@ export function usePaletteSearchItems(
           }
 
           if (config.isToggle && config.toggleKey) {
-            const toggleKey = config.toggleKey;
-            action = () => fn?.(!propsMap[toggleKey]);
+            action = () => fn?.(!(props as any)[config.toggleKey!]);
           } else {
             action = () => fn?.(config.actionValue !== undefined ? config.actionValue : undefined);
           }
         } else if (actionFn) {
-          action = () => actionFn(config.value as T);
+          action = () => actionFn(config.value);
         }
 
         if (!action) return;
@@ -124,12 +121,12 @@ export function usePaletteSearchItems(
         if (label === config.id) label = undefined;
         // Fallbacks for label translation if it exists in translation dictionary
         const fallbackLabel =
-          (config.labelKey ? dict[config.labelKey] : undefined) ||
-          dict[config.id] ||
-          dict[`add${config.id.charAt(0).toUpperCase() + config.id.slice(1)}`] ||
-          dict[`${config.id}Tooltip`] ||
+          (config.labelKey ? (t as any)[config.labelKey] : undefined) ||
+          (t as any)[config.id] ||
+          (t as any)[`add${config.id.charAt(0).toUpperCase() + config.id.slice(1)}`] ||
+          (t as any)[`${config.id}Tooltip`] ||
           label ||
-          titleFor(config as PaletteItemConfig<unknown>, dict);
+          titleFor(config, t as unknown as Record<string, string>);
 
         items.push({
           id: config.id,
@@ -149,20 +146,20 @@ export function usePaletteSearchItems(
       });
     };
 
-    const tabMeasures = dict.tabMeasures || 'Measures';
+    const tabMeasures = (t as any).tabMeasures || 'Measures';
     addFromConfig(
       MEASURES_CONFIG,
       tabMeasures,
       undefined,
       (id) => {
-        if (id === 'measureBefore') return dict.addMeasureBefore || 'Insert Measure Before';
-        if (id === 'measureAfter') return dict.addMeasureAfter || 'Insert Measure After';
-        if (id === 'measureRemove') return dict.removeMeasure || 'Remove Measure';
-        if (id === 'timeSignature') return dict.timeSignature || 'Time Signature';
-        if (id === 'keySignature') return dict.keySignature || 'Key Signature';
-        if (id === 'pickup') return dict.pickupTooltip || 'Pickup';
-        if (id === 'clef') return dict.clefTooltip || 'Clef';
-        if (id === 'tempo') return dict.tempoTooltip || 'Tempo';
+        if (id === 'measureBefore') return (t as any).addMeasureBefore || 'Insert Measure Before';
+        if (id === 'measureAfter') return (t as any).addMeasureAfter || 'Insert Measure After';
+        if (id === 'measureRemove') return (t as any).removeMeasure || 'Remove Measure';
+        if (id === 'timeSignature') return (t as any).timeSignature || 'Time Signature';
+        if (id === 'keySignature') return (t as any).keySignature || 'Key Signature';
+        if (id === 'pickup') return (t as any).pickupTooltip || 'Pickup';
+        if (id === 'clef') return (t as any).clefTooltip || 'Clef';
+        if (id === 'tempo') return (t as any).tempoTooltip || 'Tempo';
         return id;
       },
       (id) => {
@@ -181,9 +178,9 @@ export function usePaletteSearchItems(
       tabMeasures,
       undefined,
       (id) => {
-        if (id === 'systemBreak') return dict.systemBreakTooltip || 'System Break';
-        if (id === 'pageBreak') return dict.pageBreakTooltip || 'Page Break';
-        if (id === 'movementBreak') return dict.movementBreakTooltip || 'Movement Break';
+        if (id === 'systemBreak') return (t as any).systemBreakTooltip || 'System Break';
+        if (id === 'pageBreak') return (t as any).pageBreakTooltip || 'Page Break';
+        if (id === 'movementBreak') return (t as any).movementBreakTooltip || 'Movement Break';
         return id;
       },
       (id) => {
@@ -199,9 +196,9 @@ export function usePaletteSearchItems(
       tabMeasures,
       undefined,
       (id) => {
-        if (id === 'repeatStart') return dict.repeatStartTooltip || 'Start Repeat';
-        if (id === 'repeatEnd') return dict.repeatEndTooltip || 'End Repeat';
-        if (id === 'volta') return dict.volta1 || 'Volta';
+        if (id === 'repeatStart') return (t as any).repeatStartTooltip || 'Start Repeat';
+        if (id === 'repeatEnd') return (t as any).repeatEndTooltip || 'End Repeat';
+        if (id === 'volta') return (t as any).volta1 || 'Volta';
         return id;
       },
       (id) => {
@@ -217,10 +214,10 @@ export function usePaletteSearchItems(
       tabMeasures,
       undefined,
       (id) => {
-        if (id === 'barlineSingle') return dict.barlineSingleTooltip || 'Single Barline';
-        if (id === 'barlineDouble') return dict.barlineDoubleTooltip || 'Double Barline';
-        if (id === 'barlineFinal') return dict.barlineFinalTooltip || 'Final Barline';
-        if (id === 'barlineHidden') return dict.barlineHiddenTooltip || 'Hidden Barline';
+        if (id === 'barlineSingle') return (t as any).barlineSingleTooltip || 'Single Barline';
+        if (id === 'barlineDouble') return (t as any).barlineDoubleTooltip || 'Double Barline';
+        if (id === 'barlineFinal') return (t as any).barlineFinalTooltip || 'Final Barline';
+        if (id === 'barlineHidden') return (t as any).barlineHiddenTooltip || 'Hidden Barline';
         return id;
       },
       (id) => {
@@ -232,14 +229,14 @@ export function usePaletteSearchItems(
       },
     );
 
-    const tabNote = dict.tabNote || 'Note';
+    const tabNote = (t as any).tabNote || 'Note';
     addFromConfig(
       NOTE_CONFIG,
       tabNote,
       undefined,
       (id) => {
-        if (id === 'tie') return dict.tieTooltip || 'Tie';
-        if (id === 'slur') return dict.slurTooltip || 'Slur';
+        if (id === 'tie') return (t as any).tieTooltip || 'Tie';
+        if (id === 'slur') return (t as any).slurTooltip || 'Slur';
         return id;
       },
       (id) => {
@@ -249,16 +246,16 @@ export function usePaletteSearchItems(
       },
     );
 
-    const tabText = dict.tabText || 'Text';
+    const tabText = (t as any).tabText || 'Text';
     addFromConfig(
       TEXT_CONFIG,
       tabText,
       undefined,
       (id) => {
-        if (id === 'textStaff') return dict.addStaffText || 'Staff Text';
-        if (id === 'textSystem') return dict.addSystemText || 'System Text';
-        if (id === 'rehearsalMark') return dict.addRehearsalMark || 'Rehearsal Mark';
-        if (id === 'chordSymbol') return dict.addChordSymbol || 'Chord Symbol';
+        if (id === 'textStaff') return (t as any).addStaffText || 'Staff Text';
+        if (id === 'textSystem') return (t as any).addSystemText || 'System Text';
+        if (id === 'rehearsalMark') return (t as any).addRehearsalMark || 'Rehearsal Mark';
+        if (id === 'chordSymbol') return (t as any).addChordSymbol || 'Chord Symbol';
         return id;
       },
       (id) => {
@@ -291,7 +288,7 @@ export function usePaletteSearchItems(
     // Articulations
     addFromConfig(
       ARTICULATIONS_CONFIG,
-      dict.tabArticulations || 'Articulations',
+      (t as any).tabArticulations || 'Articulations',
       props.onArticulationChange,
       (id) => id,
       (_, __, label) => label || '.',
@@ -300,10 +297,10 @@ export function usePaletteSearchItems(
     // Dynamics
     addFromConfig(
       DYNAMICS_CONFIG,
-      dict.tabDynamics || 'Dynamics',
+      (t as any).tabDynamics || 'Dynamics',
       props.onDynamicChange,
       (id) => id,
-      (_, val) => (typeof val === 'string' ? val : undefined) || 'p',
+      (_, val) => val || 'p',
     );
 
     // Noteheads
@@ -318,7 +315,7 @@ export function usePaletteSearchItems(
     // Ornaments
     addFromConfig(
       ORNAMENTS_CONFIG,
-      dict.tabOrnaments || 'Ornaments',
+      (t as any).tabOrnaments || 'Ornaments',
       props.onOrnamentChange,
       (id) => id,
       (_, __, label) => label || 'tr',
@@ -327,20 +324,27 @@ export function usePaletteSearchItems(
     // Groups that config now owns. Every one of these was unreachable from
     // search before — Score and Edit were never indexed at all, and the pedal,
     // ottava, arpeggio and hairpin buttons only existed as inline JSX.
-    const resolvedLabel = (config: PaletteItemConfig<unknown>) => titleFor(config, dict);
+    const resolvedLabel = (config: PaletteItemConfig<any>) =>
+      titleFor(config, t as unknown as Record<string, string>);
 
-    addFromConfig(HAIRPINS_CONFIG, dict.tabExpression || 'Expression', undefined, (id) =>
-      resolvedLabel({ id }),
+    addFromConfig(HAIRPINS_CONFIG, (t as any).tabExpression || 'Expression', undefined, (id) =>
+      resolvedLabel({ id } as PaletteItemConfig<any>),
     );
-    addFromConfig(ORNAMENT_DETAIL_CONFIG, dict.tabOrnaments || 'Ornaments');
-    addFromConfig(ARPEGGIOS_CONFIG, dict.tabOrnaments || 'Ornaments');
-    addFromConfig(LINES_CONFIG, dict.tabOrnaments || 'Ornaments');
-    addFromConfig(PEDALS_CONFIG, dict.tabLines || 'Lines');
-    addFromConfig(PEDAL_STYLES_CONFIG, dict.tabLines || 'Lines');
-    addFromConfig(OTTAVAS_CONFIG, dict.tabLines || 'Lines');
-    addFromConfig(SCORE_CONFIG, dict.score || 'Score');
-    addFromConfig(EDIT_ACTIONS_CONFIG, dict.tabEdit || 'Edit');
-    addFromConfig(ENGRAVE_TOOLS_CONFIG, dict.tabEngraveLayout || 'Engrave');
+    addFromConfig(ORNAMENT_DETAIL_CONFIG, (t as any).tabOrnaments || 'Ornaments');
+    addFromConfig(ARPEGGIOS_CONFIG, (t as any).tabOrnaments || 'Ornaments');
+    addFromConfig(
+      LINES_CONFIG,
+      (t as unknown as Record<string, string>).tabOrnaments || 'Ornaments',
+    );
+    addFromConfig(PEDALS_CONFIG, (t as any).tabLines || 'Lines');
+    addFromConfig(PEDAL_STYLES_CONFIG, (t as any).tabLines || 'Lines');
+    addFromConfig(OTTAVAS_CONFIG, (t as any).tabLines || 'Lines');
+    addFromConfig(SCORE_CONFIG, (t as any).score || 'Score');
+    addFromConfig(EDIT_ACTIONS_CONFIG, (t as any).tabEdit || 'Edit');
+    addFromConfig(
+      ENGRAVE_TOOLS_CONFIG,
+      (t as unknown as Record<string, string>).tabEngraveLayout || 'Engrave',
+    );
 
     return items;
   }, [props, t, enabled]);

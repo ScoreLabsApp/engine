@@ -9,7 +9,6 @@
  */
 import {
   calibrateSoloHcqtPosteriors,
-  calibrateVocalPosteriors,
   runPianoAmt,
   runSoloHcqtAmt,
 } from '../../../audio/transcribe/amtRuntime';
@@ -566,8 +565,8 @@ export async function transcribeAudioPcmToScore(
       lowVibrato: profile.vibratoScore < 0.055,
     });
   } else if (soloPost) {
-    const calibVocal = await calibrateVocalPosteriors(soloPost, audio22k, env);
-    acousticNotes = decodeVocalHumPosteriors(calibVocal, audio22k, 22050);
+    const calibSolo = await calibrateSoloHcqtPosteriors(soloPost, env, true);
+    acousticNotes = decodeVocalHumPosteriors(calibSolo, audio22k, 22050);
   }
 
   // Restore exact real-world timestamps when concert-pitch normalization resampled the buffer
@@ -615,33 +614,12 @@ export async function transcribeHumBufferIntoScore(
     return { nextScore: score, detectedNotes: [] };
   }
 
-  // Trim the last ~75 ms on takes > 0.6s so a touchscreen "Stop" tap thump
-  // right as recording ends never registers as a phantom trailing note.
-  const stopTapTrimSamples =
-    monoSamples.length > Math.round(sampleRate * 0.6) ? Math.round(sampleRate * 0.075) : 0;
-  const effectiveSamples =
-    stopTapTrimSamples > 0
-      ? monoSamples.subarray(0, monoSamples.length - stopTapTrimSamples)
-      : monoSamples;
-
-  const normalized = normalizeAudioPcm(effectiveSamples);
+  const normalized = normalizeAudioPcm(monoSamples);
   const audio22k = resampleMonoPcm(normalized, sampleRate, 22050);
   const env = computeSpectralEnvelope(audio22k, 22050, 100);
   const soloPost = await runSoloHcqtAmt(audio22k);
-  const calibVocal = await calibrateVocalPosteriors(soloPost, audio22k, env);
-  const rawDecoded = decodeVocalHumPosteriors(calibVocal, audio22k, 22050);
-  const takeDurSec = effectiveSamples.length / sampleRate;
-  const decoded =
-    rawDecoded.length > 1
-      ? rawDecoded.filter((n, idx) => {
-          const isLast = idx === rawDecoded.length - 1;
-          if (!isLast) return true;
-          const dur = n.notationOffsetSec - n.onsetSec;
-          const gapBefore = n.onsetSec - rawDecoded[idx - 1].notationOffsetSec;
-          // Drop isolated <95ms trailing blips in the final 160ms right before Stop
-          return !(dur < 0.095 && gapBefore >= 0.08 && n.onsetSec >= takeDurSec - 0.16);
-        })
-      : rawDecoded;
+  const calibSolo = await calibrateSoloHcqtPosteriors(soloPost, env, true);
+  const decoded = decodeVocalHumPosteriors(calibSolo, audio22k, 22050);
 
   if (decoded.length === 0) {
     return { nextScore: score, detectedNotes: [] };
@@ -666,7 +644,7 @@ export async function transcribeHumBufferIntoScore(
   }
 
   // Free-tempo hum into an existing score: estimate the singer's own tempo & beat curve first!
-  const beatMap = estimateBeatAndMeter(decoded, takeDurSec, env, {
+  const beatMap = estimateBeatAndMeter(decoded, monoSamples.length / sampleRate, env, {
     knownTimeSignature: score.getTimeSignatureAt(startMeasure),
     clickAligned: false,
   });
@@ -684,21 +662,13 @@ export async function transcribeHumBufferIntoScore(
     };
   });
 
-  const engraved = applyHumTranscriptionToScore(
+  const nextScore = applyHumTranscriptionToScore(
     score,
     target,
     warpedMidi,
     playbackSpeed,
     startMeasure,
     CANONICAL_QUARTER_MS,
-  );
-  // Preserve the singer's estimated free-tempo BPM on the returned score
-  const nextScore = new Score(
-    engraved.title,
-    engraved.composer,
-    engraved.keySignature,
-    engraved.parts,
-    beatMap.bpm,
   );
   return { nextScore, detectedNotes: warpedMidi };
 }

@@ -19,18 +19,17 @@ import {
   Typography,
   useMediaQuery,
 } from '@mui/material';
-import { MovementInfo, toRomanNumeral, transposeChordSymbol } from '@scorelabs/core';
-import { PenTool } from 'lucide-react';
 import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+  DIVISI_VOICE_OFFSET,
+  MovementInfo,
+  OSSIA_VOICE_OFFSET,
+  alterForAccidental,
+  toRomanNumeral,
+  transposeChordSymbol,
+} from '@scorelabs/core';
+import type { MusicBlock } from '@scorelabs/core/types/MusicBlock';
+import { PenTool } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { AudioPlayer } from '../../audio/AudioPlayer';
 import {
@@ -45,6 +44,7 @@ import { NoteLayout } from '../../layouts/NoteLayout';
 import { lastLayoutStats } from '../../layouts/ScoreLayout';
 import { StaffLayout } from '../../layouts/StaffLayout';
 import { StaffSystemLayout } from '../../layouts/StaffSystemLayout';
+import { Measure } from '../../models/Measure';
 import { Note } from '../../models/Note';
 import { NoteSet } from '../../models/NoteSet';
 import { Pitch } from '../../models/Pitch';
@@ -54,12 +54,19 @@ import {
   Accidental,
   Arpeggio,
   Articulation,
+  BarlineStyle,
+  BeamFan,
   Bowing,
+  BracketLine,
   Clef,
+  CourtesyAccidentalMode,
+  DEFAULT_MAX_FRET,
   Duration,
+  Dynamic,
   Genre,
   GlissandoType,
   HairpinType,
+  HarmonicType,
   KitPiece,
   Language,
   NoteheadShape,
@@ -67,8 +74,13 @@ import {
   OttavaType,
   ReverbLevel,
   ViewMode,
+  calculateDurationValue,
   chordSymbolFromInput,
   chordSymbolLabel,
+  decomposeDuration,
+  defaultFretboardDiagramForChord,
+  kitPieceForKey,
+  openStringMidi,
 } from '../../models/types';
 import {
   BAR_KINDS,
@@ -79,9 +91,14 @@ import {
   findMarkingBoxAt,
   sameAnchor,
 } from '../../rendering/Markings';
-import { ScoreRenderer, tileStaffClipPad } from '../../rendering/ScoreRenderer';
+import { ScoreRenderer } from '../../rendering/ScoreRenderer';
 import { useTranslation } from '../contexts/LanguageContext';
-import { useShortcuts } from '../contexts/ShortcutsContext';
+import {
+  RESERVED_KEY_STRINGS,
+  buildKeyString,
+  resolveKeyEvent,
+  useShortcuts,
+} from '../contexts/ShortcutsContext';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import {
   EngraveDrag,
@@ -99,18 +116,13 @@ import { useMusicFont } from '../hooks/useMusicFont';
 import { usePageTurner } from '../hooks/usePageTurner';
 import { usePedalController } from '../hooks/usePedalController';
 import { useScoreActions } from '../hooks/useScoreActions';
-import {
-  type ClipboardContent,
-  useScoreKeyboardShortcuts,
-} from '../hooks/useScoreKeyboardShortcuts';
 import { useScoreSearch } from '../hooks/useScoreSearch';
-import { useScoreToolbarProps } from '../hooks/useScoreToolbarProps';
+import { useStableHandlers } from '../hooks/useStableHandlers';
 import { useTouchCanvasGestures } from '../hooks/useTouchCanvasGestures';
 import { useTouchNavigation } from '../hooks/useTouchNavigation';
 import { useTranscribeMidi } from '../hooks/useTranscribeMidi';
-import { pickPlural } from '../i18n/plural';
 import { DrawFab, type PenInputMode } from '../pen/DrawFab';
-import type { PenWrite } from '../pen/PenOverlay';
+import { PenOverlay, type PenWrite } from '../pen/PenOverlay';
 import { ReviewOverlay } from '../review/ReviewOverlay';
 import { type ReviewCallbacks, isReviewMark } from '../review/reviewModel';
 import { useReview } from '../review/useReview';
@@ -119,6 +131,8 @@ import { HarmonizeError, HarmonizeFailureCode } from '../services/HarmonyService
 import { PedalTriggerEvent } from '../services/PedalControllerService';
 import { VocalSynthesisService } from '../services/VocalSynthesisService';
 import { trackEditorAction, trackNoteEntry, trackViewerEvent } from '../services/analytics';
+import { trackDownload } from '../services/downloadTracking';
+import { UserGuideView } from '../userGuide/UserGuideView';
 import { userGuidePageUrl } from '../userGuide/links';
 import { Point, Quadtree } from '../utils/Quadtree';
 import { CanvasTile, canvasBackingScale, isNearView, pageTiles } from '../utils/canvasBackingScale';
@@ -133,19 +147,29 @@ import {
 import { isPhoneScreen } from '../utils/device';
 import { drumForPad, kitPiecesForPart, stepDrum, strikeDrum } from '../utils/drumEntry';
 import {
+  addIntervalAbove,
   barStart,
+  extendSelectionByBar,
   filterSelection,
   goToBar,
   halfDuration,
   nextBar,
   previousBar,
   removeRange,
+  scoreEnd,
+  scoreStart,
   selectSimilar,
   tupletNormal,
 } from '../utils/editingCommands';
+import { extendSelection } from '../utils/extendSelection';
 import { cursorAfterHistoryStep } from '../utils/historyCursor';
 import { pdfImportLayoutOf } from '../utils/importReview';
-import { chordEntryTarget } from '../utils/letterEntry';
+import {
+  chordEntryTarget,
+  letterEntryReference,
+  pitchForLetter,
+  topPitch,
+} from '../utils/letterEntry';
 import {
   MarkingEdit,
   canDeleteMarking,
@@ -158,10 +182,12 @@ import {
   markingExists,
   markingNeedsPitch,
   moveMarking,
+  replaceDynamic,
   resolveMarking,
   retargetSpan,
 } from '../utils/markings';
 import {
+  CopiedMeasureColumn,
   clearCopiedMeasures,
   copyMeasureColumns,
   copySelectedNotes,
@@ -170,8 +196,8 @@ import {
   pasteMeasureColumns,
   sortSelection,
 } from '../utils/measureClipboard';
+import { runNotationDoctor } from '../utils/notationDoctor';
 import { enterNote, nextEntrySlot } from '../utils/noteEntry';
-import { formatPartLabels } from '../utils/partLabels';
 import { perfEnd, perfStart } from '../utils/perfMarks';
 import {
   computeMarkingAnchor,
@@ -186,10 +212,15 @@ import {
   findPrevNoteInStaff,
   getNoteAt,
   getNoteFromScore,
+  measureHasCueVoice,
+  measureIsCondensed,
   playSelectedNote,
   removeSlursForNote,
   removeSpannerPartnersForNote,
   selectionAtOnsetAfterEdit,
+  toggleMeasureCondensing,
+  toggleMeasureCueNotes,
+  toggleMeasureHarpPedals,
   updateNoteInScore,
 } from '../utils/scoreUtils';
 import { sameNotePosition } from '../utils/selectRange';
@@ -198,13 +229,16 @@ import {
   accumulateFretDigit,
   clampString,
   currentString,
+  getStaff,
   getTabContext,
+  isTabSelection,
 } from '../utils/tabEntry';
 import { usePremiumFeatures } from '../utils/tier';
 import { BaseDialog } from './BaseDialog';
 import { ChordDialog } from './ChordDialog';
 import { ClefDialog } from './ClefDialog';
-import type { ConductorPattern, ConductorStatus } from './ConductorModePanel';
+import { ConductorStageView } from './Conductor/ConductorStageView';
+import { ConductorModePanel, ConductorPattern, ConductorStatus } from './ConductorModePanel';
 import { ScoreContextMenu, ScoreContextMenuActions, useScoreContextMenu } from './ContextMenu';
 import { FloatingInfoPanel } from './FloatingInfoPanel';
 import { GoToBarDialog } from './GoToBarDialog';
@@ -233,13 +267,11 @@ import {
   SourcePdfRevealTab,
   useStackedSourcePdfLayout,
 } from './SourcePdfPanel';
-import { StripStickyHeader } from './StripStickyHeader';
 import { TabletGestureGuideDialog } from './TabletGestureGuideDialog';
 import { DrumPadDock, TabInputDock } from './TabletInstrumentDock';
 import { TempoDialog } from './TempoDialog';
 import { TextDialog } from './TextDialog';
 import { TimeSignatureDialog } from './TimeSignatureDialog';
-import { NoteInputStrip } from './Toolbar/NoteInputStrip';
 import { LucideIcon } from './Toolbar/ToolbarIcons';
 import { TouchTextEntryBar } from './TouchTextEntryBar';
 import { TranscribeDialog } from './TranscribeDialog';
@@ -247,25 +279,8 @@ import { TranscribeRecordingStrip } from './TranscribeRecordingStrip';
 import { TransposeDialog, type TransposeScope } from './TransposeDialog';
 import { TupletDialog } from './TupletDialog';
 import { VirtualKeyboard } from './VirtualKeyboard';
-import type { WaterfallNote } from './WaterfallCanvas';
+import { WaterfallCanvas, WaterfallNote } from './WaterfallCanvas';
 import { WaterfallInstruments } from './WaterfallInstruments';
-
-const PenOverlay = lazy(() => import('../pen/PenOverlay').then((m) => ({ default: m.PenOverlay })));
-
-const UserGuideView = lazy(() =>
-  import('../userGuide/UserGuideView').then((m) => ({ default: m.UserGuideView })),
-);
-
-const WaterfallCanvas = lazy(() =>
-  import('./WaterfallCanvas').then((m) => ({ default: m.WaterfallCanvas })),
-);
-
-const ConductorStageView = lazy(() =>
-  import('./Conductor/ConductorStageView').then((m) => ({ default: m.ConductorStageView })),
-);
-const ConductorModePanel = lazy(() =>
-  import('./ConductorModePanel').then((m) => ({ default: m.ConductorModePanel })),
-);
 
 /** Typed settings for an assignment viewed in the score editor. */
 /** How long the zoom must rest before the page is repainted sharp at the new resolution. */
@@ -288,11 +303,26 @@ interface ZoomAnchor {
   keepTop?: boolean;
 }
 
-export interface AssignmentSettings {
+interface AssignmentSettings {
   hideToolbars?: boolean;
   startInWaterfall?: boolean;
   [key: string]: unknown;
 }
+
+type ClipboardContent =
+  | { type: 'notes'; notes: NoteSet[] }
+  | { type: 'measures'; measures: CopiedMeasureColumn[] };
+
+/**
+ * Shared empties, so "this measure has no voltas" is the same array every render. A fresh
+ * `[]` would make the toolbar's props look changed on every keystroke.
+ */
+const EMPTY_STRING_LIST: string[] = [];
+const EMPTY_NUMBER_LIST: number[] = [];
+// Frozen rather than merely shared: a caller that pushed into one would now be corrupting
+// every later render's "empty", so make that fail loudly instead of silently.
+Object.freeze(EMPTY_STRING_LIST);
+Object.freeze(EMPTY_NUMBER_LIST);
 
 /**
  * Preserves hidden movements so that when the score is being edited,
@@ -338,7 +368,7 @@ function preserveHiddenMovements(
   return protectedScore;
 }
 
-export interface ScoreCanvasProps {
+interface ScoreCanvasProps {
   score: Score;
   zoomLevel: number;
   onZoomIn: () => void;
@@ -417,22 +447,6 @@ export interface ScoreCanvasProps {
   onPlaybackEngineChange?: (engine: 'synth' | 'samples') => void;
   expressive?: boolean;
   onExpressiveChange?: (expressive: boolean) => void;
-  loopRange?: {
-    startMeasure: number;
-    endMeasure: number;
-    rampStepPercent: number;
-    maxSpeedPercent: number;
-  } | null;
-  onLoopRangeChange?: (
-    range: {
-      startMeasure: number;
-      endMeasure: number;
-      rampStepPercent: number;
-      maxSpeedPercent: number;
-    } | null,
-  ) => void;
-  chordPlayback?: boolean;
-  onChordPlaybackChange?: (enabled: boolean) => void;
   initialLearningMode?: boolean;
   initialConductorMode?: boolean;
   isPlaybackFinished?: boolean;
@@ -532,8 +546,6 @@ const NO_MARKING_OVERLAY = {
   spanGuides: NO_SPAN_GUIDES,
 };
 
-const HORIZONTAL_TOOLBAR_FULLSCREEN_SX = { pr: 6.5 } as const;
-
 export function ScoreCanvas({
   score,
   zoomLevel,
@@ -607,10 +619,6 @@ export function ScoreCanvas({
   onPlaybackEngineChange,
   expressive = true,
   onExpressiveChange,
-  loopRange = null,
-  onLoopRangeChange,
-  chordPlayback = false,
-  onChordPlaybackChange,
   initialLearningMode = false,
   initialConductorMode = false,
   isPlaybackFinished = false,
@@ -737,11 +745,6 @@ export function ScoreCanvas({
     };
   }, [isResizingPdf]);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const stripContentWrapperRef = useRef<HTMLDivElement | null>(null);
-  const stripStickyWidthRef = useRef<number>(0);
-  const handleStripStickyWidthChange = useCallback((widthPx: number) => {
-    stripStickyWidthRef.current = widthPx;
-  }, []);
   const skipNextScroll = useRef(false);
   const waterfallScrollRef = useRef<HTMLDivElement>(null);
   const keyboardScrollRef = useRef<HTMLDivElement>(null);
@@ -867,17 +870,6 @@ export function ScoreCanvas({
         onUpdateScore?.(score.withIsConcertPitch(next));
       },
       toggleSwing: () => onUpdateScore?.(score.withSwing(!score.swing)),
-      toggleExpressive: () => onExpressiveChange?.(!expressive),
-      setLoopRange: (
-        range: {
-          startMeasure: number;
-          endMeasure: number;
-          rampStepPercent: number;
-          maxSpeedPercent: number;
-        } | null,
-      ) => onLoopRangeChange?.(range),
-      toggleChordPlayback: (val?: boolean) =>
-        onChordPlaybackChange?.(typeof val === 'boolean' ? val : !chordPlayback),
       generateVocalGuide: handleGenerateVocalGuide,
       toggleLearningMode: (val: boolean) => setIsLearningMode(val),
       toggleConductor: () => setConductorEnabled((prev) => !prev),
@@ -1117,24 +1109,6 @@ export function ScoreCanvas({
   );
 
   const [isScoreInfoDialogOpen, setIsScoreInfoDialogOpen] = useState(false);
-
-  useEffect(() => {
-    const openScoreInfo = () => {
-      if (isEditMode) setIsScoreInfoDialogOpen(true);
-    };
-
-    const handleOpenScoreInfoMessage = (event: MessageEvent) => {
-      if (event.data?.type === 'REQUEST_OPEN_SCORE_INFO') {
-        openScoreInfo();
-      }
-    };
-    window.addEventListener('message', handleOpenScoreInfoMessage);
-    window.addEventListener('request-score-info', openScoreInfo);
-    return () => {
-      window.removeEventListener('message', handleOpenScoreInfoMessage);
-      window.removeEventListener('request-score-info', openScoreInfo);
-    };
-  }, [isEditMode]);
   const [currentPage, setCurrentPage] = useState(0);
   const lastSelectionRef = useRef<NoteSelection[]>([]);
   const [hoveredMeasure, setHoveredMeasure] = useState<{
@@ -1323,15 +1297,6 @@ export function ScoreCanvas({
   const [isPreparingLearningMode, setIsPreparingLearningMode] = useState(false);
   const [pressedMidiNotes, setPressedMidiNotes] = useState<Set<number>>(new Set());
   const [playbackTime, setPlaybackTime] = useState(0);
-  const playbackTimeRef = useRef(0);
-  const playbackTimeListenersRef = useRef<Set<(time: number) => void>>(new Set());
-  const subscribePlaybackTime = useCallback((listener: (time: number) => void) => {
-    playbackTimeListenersRef.current.add(listener);
-    listener(playbackTimeRef.current);
-    return () => {
-      playbackTimeListenersRef.current.delete(listener);
-    };
-  }, []);
   const [totalDuration, setTotalDuration] = useState(0);
   const [waterfallNotes, setWaterfallNotes] = useState<WaterfallNote[]>([]);
   const [isWaterfallInstrumentsOpen, setIsWaterfallInstrumentsOpen] = useState(false);
@@ -1376,7 +1341,6 @@ export function ScoreCanvas({
     bend: null,
     vibrato: null,
     isInsertMode: false,
-    isRepitchMode: false,
   });
 
   // handleFretChange and handleStringChange are now in useScoreActions
@@ -1695,7 +1659,61 @@ export function ScoreCanvas({
   );
 
   // useScoreActions hook
-  const scoreActions = useScoreActions(
+  const {
+    handleAccidentalChange,
+    handleAccidentalDisplayChange,
+    handleArticulationChange,
+    handleFermataShapeChange,
+    handleDynamicChange,
+    handleTieChange,
+    handleSlurChange,
+    handleTieDashedChange,
+    handleSlurDashedChange,
+    handleSlurSCurveChange,
+    handleDottedChange,
+    handleOrnamentChange,
+    handleHairpinChange,
+    handleTextHairpinChange,
+    handleGlissandoChange,
+    handleArpeggioChange,
+    handleOttavaChange,
+    handlePedalChange,
+    handlePedalStyleChange,
+    handlePedalEventChange,
+    handleColorChange,
+    handleNoteheadChange,
+    handleBowingChange,
+    handleFingeringChange,
+    handleFretChange,
+    handleStringChange,
+    handleHammerOnChange,
+    handlePullOffChange,
+    handlePalmMuteChange,
+    handleIsStringCircledChange,
+    handleStemDirectionChange,
+    handleHarmonicChange,
+    handleBendChange,
+    handleVibratoChange,
+    handleIncreaseDuration,
+    handleDecreaseDuration,
+    applyBulkUpdate,
+    applyNoteChange,
+    handleSlideChange,
+    handleDeadNoteChange,
+    handleCrossStaffMove,
+    handleCrossStaffReset,
+    handleAddTechniqueText,
+    handleTremoloSpanChange,
+    handleLaissezVibrerChange,
+    handleStickingChange,
+    handleNoteheadDisplayChange,
+    handleOrnamentAccidentalChange,
+    handleTrillLineToggle,
+    handleLetRingChange,
+    handleTappingChange,
+    handleTremoloPickingChange,
+    handleRakeChange,
+  } = useScoreActions(
     score,
     effectiveActionSelection,
     onUpdateScore ? handleUpdateScore : undefined,
@@ -1705,20 +1723,6 @@ export function ScoreCanvas({
     setSelection,
     entryTargetOverrideRef,
   );
-  const {
-    handleAccidentalChange,
-    handleArticulationChange,
-    handleFermataShapeChange,
-    handleTieChange,
-    handleSlurChange,
-    handleDottedChange,
-    handleOrnamentChange,
-    handleBowingChange,
-    applyBulkUpdate,
-    applyNoteChange,
-    handleCrossStaffMove,
-    handleCrossStaffReset,
-  } = scoreActions;
 
   /**
    * A duration change that does not fit in what is left of the bar is refused. That used to
@@ -2037,12 +2041,6 @@ export function ScoreCanvas({
             isConcertPitch,
             isSwing: !!score.swing,
             isExpressive: expressive,
-            loopRange,
-            chordPlayback,
-            totalMeasures: Math.max(
-              1,
-              ...score.parts.map((p) => p.staves[0]?.measures.length ?? 0),
-            ),
             isLearningMode,
             waitMode,
             ignoreOctaves,
@@ -2062,9 +2060,6 @@ export function ScoreCanvas({
     isConcertPitch,
     score.swing,
     expressive,
-    loopRange,
-    chordPlayback,
-    score.parts,
     isLearningMode,
     waitMode,
     ignoreOctaves,
@@ -2341,7 +2336,7 @@ export function ScoreCanvas({
   // down this file, driven by the active shortcut profile. Registering a second
   // window listener here is what used to make Cmd+Z undo twice and let note
   // entry silently overwrite an accidental applied by the same key press.
-  const { advancedPalette, showNoteInputStrip } = useWorkspace();
+  const { advancedPalette } = useWorkspace();
 
   const previousLayoutRef = useRef<ScoreLayout | null>(null);
   /** Which glyph metrics `previousLayoutRef` was measured under. */
@@ -3124,21 +3119,13 @@ export function ScoreCanvas({
   useEffect(() => {
     if (!isAnyPlaybackActive || !audioPlayer) return;
 
-    setTotalDuration(audioPlayer.getTotalDuration());
-
     let raf: number;
 
     const syncTime = () => {
       const VISUAL_LATENCY_OFFSET = 0.1;
       const curTime = Math.max(0, audioPlayer.getCurrentTime() - VISUAL_LATENCY_OFFSET);
-      playbackTimeRef.current = curTime;
-      playbackTimeListenersRef.current.forEach((listener) => listener(curTime));
-
-      // Only drive React state at 60 FPS for views that render from the playbackTime prop;
-      // PlaybackTimeline subscribes via DOM refs so normal playback causes zero ScoreCanvas renders.
-      if (isConductorStage || isLearningMode) {
-        setPlaybackTime(curTime);
-      }
+      setPlaybackTime(curTime);
+      setTotalDuration(audioPlayer.getTotalDuration());
 
       // If Conductor Stage is active, skip background score scrolling to save CPU/GPU cycles
       if (isConductorStage) {
@@ -3209,10 +3196,7 @@ export function ScoreCanvas({
               zoomLevel;
 
             const container = scrollContainerRef.current;
-            const anchorOffset = Math.max(
-              container.clientWidth * 0.28,
-              stripStickyWidthRef.current + 48,
-            );
+            const anchorOffset = container.clientWidth * 0.28;
             const paddingLeft = isPhone ? 16 : 60;
             const targetScroll = Math.max(0, playheadX + paddingLeft - anchorOffset);
 
@@ -3268,10 +3252,7 @@ export function ScoreCanvas({
     };
     raf = requestAnimationFrame(syncTime);
 
-    return () => {
-      cancelAnimationFrame(raf);
-      setPlaybackTime(playbackTimeRef.current);
-    };
+    return () => cancelAnimationFrame(raf);
   }, [
     isAnyPlaybackActive,
     audioPlayer,
@@ -3280,7 +3261,6 @@ export function ScoreCanvas({
     measureToSystemYMap,
     zoomLevel,
     isConductorStage,
-    isLearningMode,
     viewMode,
     isContinuousView,
   ]);
@@ -3360,8 +3340,7 @@ export function ScoreCanvas({
   // Kept in a ref, not state: the delayed repaint calls the painter itself rather than costing
   // a whole render of the editor.
   const paintZoomRef = useRef(zoomLevel);
-  const paintPagesRef = useRef<(includeOffscreen?: boolean) => void>(() => undefined);
-  const deferredPaintRafRef = useRef<number | null>(null);
+  const paintPagesRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     if (paintZoomRef.current === zoomLevel) return;
 
@@ -3385,7 +3364,6 @@ export function ScoreCanvas({
         selectedMarking: MarkingSelection | null;
         theme: string;
         isEditMode: boolean;
-        hideEmptyMeasureRests: boolean;
         musicFontReady: boolean;
         isCoverPage: boolean;
         rendersScoreMeta: boolean;
@@ -3401,44 +3379,16 @@ export function ScoreCanvas({
 
   // The painter, rebuilt each render so it reads the current score and settings. Run before the
   // browser shows the frame, so a page that has just come into view is never seen blank.
-  paintPagesRef.current = (includeOffscreen = false) => {
-    if (deferredPaintRafRef.current !== null && typeof window.cancelAnimationFrame === 'function') {
-      window.cancelAnimationFrame(deferredPaintRafRef.current);
-      deferredPaintRafRef.current = null;
-    }
-
+  paintPagesRef.current = () => {
     const paintStart = perfStart();
     const paintZoom = paintZoomRef.current;
     const scroller = scrollContainerRef.current;
     const viewRect = scroller?.getBoundingClientRect() ?? null;
-    const canCullOffscreen =
-      !includeOffscreen && viewRect !== null && viewRect.width > 0 && viewRect.height > 0;
     // Render all canvases that have a data-page-index attribute
     const canvases = document.querySelectorAll<HTMLCanvasElement>('canvas[data-page-index]');
     let didRepaintAny = false;
     let paintedTiles = 0;
-    let skippedOffscreen = false;
     const repaintedPages = new Set<number>();
-
-    const activeTheme = theme || 'light';
-    const activeMarking = isEditMode ? selectedMarking : null;
-    const hideEmptyMeasureRests =
-      isEditMode &&
-      !isEngraveMode &&
-      !isAnyPlaybackActive &&
-      ((penSeen && penInputMode === 'write') || fingerDraws);
-    const scoreMetaKey = [
-      viewScore.title || '',
-      viewScore.subtitle || '',
-      viewScore.composer || '',
-      viewScore.arranger || '',
-      viewScore.lyricist || '',
-      viewScore.dedication || '',
-      viewScore.date || '',
-      viewScore.copyright || '',
-      viewScore.hasCoverPage ? '1' : '0',
-    ].join('\0');
-    const staffGroupsKey = JSON.stringify(viewScore.staffGroups ?? []);
 
     canvases.forEach((canvas) => {
       const pageIndex = parseInt(canvas.getAttribute('data-page-index') || '0', 10);
@@ -3446,22 +3396,6 @@ export function ScoreCanvas({
       const tileIndex = parseInt(canvas.getAttribute('data-tile-index') || '0', 10);
       const tileX = parseFloat(canvas.getAttribute('data-tile-x') || '0') || 0;
       const tileY = parseFloat(canvas.getAttribute('data-tile-y') || '0') || 0;
-
-      if (canCullOffscreen && viewRect) {
-        const rect = canvas.getBoundingClientRect();
-
-        if (
-          rect.width > 0 &&
-          rect.height > 0 &&
-          (rect.bottom < viewRect.top - 100 ||
-            rect.top > viewRect.bottom + 100 ||
-            rect.right < viewRect.left - 100 ||
-            rect.left > viewRect.right + 100)
-        ) {
-          skippedOffscreen = true;
-          return;
-        }
-      }
 
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
@@ -3499,103 +3433,27 @@ export function ScoreCanvas({
       const targetWidth = Math.round(tileW * dpr);
       const targetHeight = Math.round(tileH * dpr);
 
-      const isCoverPage = Boolean(
-        page.isCoverPage ||
-        (viewMode !== ViewMode.Strip && viewScore.hasCoverPage && pageIndex === 0),
-      );
+      const activeTheme = theme || 'light';
+      const activeMarking = isEditMode ? selectedMarking : null;
+      const isCoverPage = page.isCoverPage || (viewScore.hasCoverPage && pageIndex === 0);
       const rendersScoreMeta =
         isCoverPage || page.titleY !== undefined || page.copyrightY !== undefined;
+      const scoreMetaKey = [
+        viewScore.title || '',
+        viewScore.subtitle || '',
+        viewScore.composer || '',
+        viewScore.arranger || '',
+        viewScore.lyricist || '',
+        viewScore.dedication || '',
+        viewScore.date || '',
+        viewScore.copyright || '',
+        viewScore.hasCoverPage ? '1' : '0',
+      ].join('\0');
       const movementHeaderKey = page.movementHeader
         ? `${page.movementHeader.number}\0${page.movementHeader.title || ''}\0${page.movementHeaderY ?? 0}`
         : '';
 
-      const isMultiTile = (tilesByPage[pageIndex]?.length ?? 1) > 1;
-      const systemsMatchTile = (() => {
-        if (!prevPaint || prevPaint.systemLayouts.length !== page.systemLayouts.length) {
-          return false;
-        }
-
-        const pad = tileStaffClipPad(layoutConfig.staffLineSpacing);
-        const clipTop = tileY - pad;
-        const clipBottom = tileY + tileH + pad;
-
-        for (let idx = 0; idx < page.systemLayouts.length; idx++) {
-          const prevSys = prevPaint.systemLayouts[idx];
-          const nextSys = page.systemLayouts[idx];
-          if (prevSys === nextSys) continue;
-          if (!isMultiTile) return false;
-          if (
-            prevSys.y !== nextSys.y ||
-            prevSys.height !== nextSys.height ||
-            prevSys.staffLayouts.length !== nextSys.staffLayouts.length
-          ) {
-            return false;
-          }
-
-          // Check barline columns on staff 0: a measure-width shift moves system-wide barlines
-          // across every tile.
-          const prevFirst = prevSys.staffLayouts[0];
-          const nextFirst = nextSys.staffLayouts[0];
-
-          if (prevFirst && nextFirst) {
-            if (prevFirst.measureLayouts.length !== nextFirst.measureLayouts.length) return false;
-            for (let m = 0; m < nextFirst.measureLayouts.length; m++) {
-              if (
-                prevFirst.measureLayouts[m].x !== nextFirst.measureLayouts[m].x ||
-                prevFirst.measureLayouts[m].width !== nextFirst.measureLayouts[m].width
-              ) {
-                return false;
-              }
-            }
-          }
-
-          // Identify parts overlapping this tile's vertical band (matching ScoreRenderer culling).
-          const overlappingParts = new Set<number>();
-
-          for (let s = 0; s < nextSys.staffLayouts.length; s++) {
-            const sl = nextSys.staffLayouts[s];
-            const prevSl = prevSys.staffLayouts[s];
-
-            if (
-              (sl.y + sl.height >= clipTop && sl.y <= clipBottom) ||
-              (prevSl.y + prevSl.height >= clipTop && prevSl.y <= clipBottom)
-            ) {
-              overlappingParts.add(sl.partIndex);
-            }
-          }
-          for (let s = 0; s < nextSys.staffLayouts.length; s++) {
-            const nextSl = nextSys.staffLayouts[s];
-            const prevSl = prevSys.staffLayouts[s];
-            if (!overlappingParts.has(nextSl.partIndex) && !(tileY === 0 && s === 0)) continue;
-            if (
-              prevSl.partIndex !== nextSl.partIndex ||
-              prevSl.y !== nextSl.y ||
-              prevSl.x !== nextSl.x ||
-              prevSl.height !== nextSl.height ||
-              prevSl.staffLineSpacing !== nextSl.staffLineSpacing ||
-              prevSl.preMeasureLayout.width !== nextSl.preMeasureLayout.width ||
-              prevSl.measureLayouts.length !== nextSl.measureLayouts.length
-            ) {
-              return false;
-            }
-            for (let m = 0; m < nextSl.measureLayouts.length; m++) {
-              const prevMl = prevSl.measureLayouts[m];
-              const nextMl = nextSl.measureLayouts[m];
-
-              if (
-                prevMl.measure !== nextMl.measure ||
-                prevMl.x !== nextMl.x ||
-                prevMl.width !== nextMl.width ||
-                prevMl.metadata !== nextMl.metadata
-              ) {
-                return false;
-              }
-            }
-          }
-        }
-        return true;
-      })();
-
+      const staffGroupsKey = JSON.stringify(viewScore.staffGroups ?? []);
       const isCanvasUpToDate =
         prevPaint &&
         prevPaint.staffGroupsKey === staffGroupsKey &&
@@ -3608,7 +3466,6 @@ export function ScoreCanvas({
         prevPaint.height === targetHeight &&
         prevPaint.theme === activeTheme &&
         prevPaint.isEditMode === isEditMode &&
-        prevPaint.hideEmptyMeasureRests === hideEmptyMeasureRests &&
         prevPaint.selectedMarking === activeMarking &&
         prevPaint.musicFontReady === musicFontReady &&
         prevPaint.isCoverPage === isCoverPage &&
@@ -3617,7 +3474,8 @@ export function ScoreCanvas({
         prevPaint.movementHeaderKey === movementHeaderKey &&
         prevPaint.drumKey === page.drumKey &&
         prevPaint.annotations === annotations &&
-        systemsMatchTile;
+        prevPaint.systemLayouts.length === page.systemLayouts.length &&
+        prevPaint.systemLayouts.every((sys, idx) => sys === page.systemLayouts[idx]);
 
       if (isCanvasUpToDate) {
         return;
@@ -3635,11 +3493,8 @@ export function ScoreCanvas({
       // Create renderer at native resolution
       const renderer = new ScoreRenderer(ctx, {
         ...layoutConfig,
-        stripMode: viewMode === ViewMode.Strip,
-        pageless: viewMode === ViewMode.Strip || viewMode === ViewMode.Scroll,
         theme: activeTheme,
         showLayoutBreaks: isEditMode,
-        hideEmptyMeasureRests,
         showMeasureNumbers: layoutConfig.showMeasureNumbers,
         annotations: annotations || [],
         coverPageArrangedBy: t.coverPageArrangedBy,
@@ -3671,7 +3526,6 @@ export function ScoreCanvas({
         selectedMarking: activeMarking,
         theme: activeTheme,
         isEditMode,
-        hideEmptyMeasureRests,
         musicFontReady,
         isCoverPage,
         rendersScoreMeta,
@@ -3685,16 +3539,13 @@ export function ScoreCanvas({
 
     // Whether any page's clickable mark boxes came out different from before.
     let markingBoxesChanged = false;
-
-    const boxesKey = (boxes: readonly MarkingBox[] | undefined) => {
-      if (!boxes || boxes.length === 0) return '';
-      return boxes
+    const boxesKey = (boxes: readonly MarkingBox[] | undefined) =>
+      (boxes ?? [])
         .map(
           (b) =>
             `${b.kind}:${b.partIndex}:${b.staffIndex}:${b.measureIndex}:${b.voiceIndex}:${b.noteIndex}:${b.detail ?? ''}:${Math.round(b.left)}:${Math.round(b.top)}:${Math.round(b.right)}:${Math.round(b.bottom)}`,
         )
         .join('|');
-    };
 
     if (repaintedPages.size > 0) {
       repaintedPages.forEach((pIdx) => {
@@ -3734,16 +3585,6 @@ export function ScoreCanvas({
     if (didRepaintAny && markingBoxesChanged) {
       setMarkingBoxesVersion((v) => v + 1);
     }
-    if (
-      skippedOffscreen &&
-      !includeOffscreen &&
-      typeof window.requestAnimationFrame === 'function'
-    ) {
-      deferredPaintRafRef.current = window.requestAnimationFrame(() => {
-        deferredPaintRafRef.current = null;
-        paintPagesRef.current(true);
-      });
-    }
   };
   // Strips that scroll near the view are sharpened once the scrolling stops.
   useEffect(() => {
@@ -3758,13 +3599,6 @@ export function ScoreCanvas({
     return () => {
       window.clearTimeout(timer);
       scrollContainerEl.removeEventListener('scroll', onScroll);
-      if (
-        deferredPaintRafRef.current !== null &&
-        typeof window.cancelAnimationFrame === 'function'
-      ) {
-        window.cancelAnimationFrame(deferredPaintRafRef.current);
-        deferredPaintRafRef.current = null;
-      }
     };
   }, [scrollContainerEl]);
 
@@ -3781,11 +3615,6 @@ export function ScoreCanvas({
       isLearningMode,
       annotations,
       isEditMode,
-      isEngraveMode,
-      isAnyPlaybackActive,
-      penSeen,
-      penInputMode,
-      fingerDraws,
       viewScore,
       visiblePages,
       theme,
@@ -5468,8 +5297,6 @@ export function ScoreCanvas({
   useEffect(() => {
     setIsPlayingScore(isAnyPlaybackActive);
     if (!isAnyPlaybackActive) {
-      playbackTimeRef.current = 0;
-      playbackTimeListenersRef.current.forEach((listener) => listener(0));
       setPlaybackTime(0);
     }
   }, [isAnyPlaybackActive]);
@@ -5603,10 +5430,10 @@ export function ScoreCanvas({
     waterfallTargetPartIndex,
   ]);
 
-  // Handle playedNotes tracking (only needed when the on-screen virtual keyboard is visible)
+  // Handle playedNotes tracking
   useEffect(() => {
-    if (!isPlayingScore || !audioPlayer || !showKeyboard) {
-      setPlaybackMidiNotes((prev) => (prev.length === 0 ? prev : []));
+    if (!isPlayingScore || !audioPlayer) {
+      setPlaybackMidiNotes([]);
       return;
     }
 
@@ -5654,7 +5481,7 @@ export function ScoreCanvas({
     return () => {
       cancelAnimationFrame(animationFrame);
     };
-  }, [isPlayingScore, audioPlayer, showKeyboard, isLearningMode, waterfallTargetPartIndex]);
+  }, [isPlayingScore, audioPlayer, isLearningMode, waterfallTargetPartIndex]);
 
   const clipboardRef = useRef<ClipboardContent | null>(null);
 
@@ -6140,103 +5967,8 @@ export function ScoreCanvas({
     return { byNumber, byIndex };
   }, [layout]);
 
-  const navigableStaves = useMemo(() => {
-    const list: { partIndex: number; staffIndex: number; label: string; shortLabel: string }[] = [];
-    score.parts.forEach((part, partIndex) => {
-      const visibleStaves = part.staves
-        .map((staff, staffIndex) => ({ staff, staffIndex }))
-        .filter(({ staff }) => !staff.isMirror);
-      visibleStaves.forEach(({ staff, staffIndex }, idx) => {
-        const clefLabel =
-          staff.clef === Clef.Bass
-            ? t.clefBass
-            : staff.clef === Clef.Treble
-              ? t.clefTreble
-              : `${t.goToBarStaffLabel} ${idx + 1}`;
-        const label =
-          visibleStaves.length > 1
-            ? `${part.name} — ${clefLabel}`
-            : part.name || `${t.goToBarStaffLabel} ${partIndex + 1}`;
-        const shortLabel = visibleStaves.length > 1 ? clefLabel : part.name || `${partIndex + 1}`;
-        list.push({ partIndex, staffIndex, label, shortLabel });
-      });
-    });
-    return list;
-  }, [score.parts, t.clefBass, t.clefTreble, t.goToBarStaffLabel]);
-
-  const activeStaffOption = useMemo(() => {
-    const cur = selection[0];
-    if (!cur) return navigableStaves[0];
-    return (
-      navigableStaves.find(
-        (st) => st.partIndex === cur.partIndex && st.staffIndex === cur.staffIndex,
-      ) ?? navigableStaves[0]
-    );
-  }, [navigableStaves, selection]);
-
-  const handleSwitchStaff = useCallback(
-    (direction: -1 | 1 = 1, wrap = true) => {
-      if (navigableStaves.length < 2) return;
-      const from = selection[0] ?? {
-        partIndex: navigableStaves[0].partIndex,
-        staffIndex: navigableStaves[0].staffIndex,
-        measureIndex: currentVisibleMeasure,
-        noteIndex: 0,
-        voiceIndex: 0,
-      };
-      const curIdx = navigableStaves.findIndex(
-        (st) => st.partIndex === from.partIndex && st.staffIndex === from.staffIndex,
-      );
-      const safeCur = curIdx >= 0 ? curIdx : 0;
-      const nextIdx = wrap
-        ? (safeCur + direction + navigableStaves.length) % navigableStaves.length
-        : Math.max(0, Math.min(navigableStaves.length - 1, safeCur + direction));
-      if (nextIdx === safeCur) return;
-
-      const target = navigableStaves[nextIdx];
-      const fromMeasure =
-        score.parts[from.partIndex]?.staves[from.staffIndex]?.measures[from.measureIndex];
-      const onset = fromMeasure
-        ? fromMeasure.getNoteOffset(from.voiceIndex ?? 0, from.noteIndex)
-        : 0;
-      const targetMeasure =
-        score.parts[target.partIndex]?.staves[target.staffIndex]?.measures[from.measureIndex];
-      const targetVoice = targetMeasure?.getVoice(0) ?? [];
-      let bestNoteIdx = 0;
-      let bestDiff = Infinity;
-      let acc = 0;
-
-      for (let i = 0; i < targetVoice.length; i++) {
-        const diff = Math.abs(acc - onset);
-
-        if (diff < bestDiff) {
-          bestDiff = diff;
-          bestNoteIdx = i;
-        }
-        acc += targetVoice[i].getDurationValue();
-      }
-      moveCursorTo(
-        {
-          partIndex: target.partIndex,
-          staffIndex: target.staffIndex,
-          measureIndex: from.measureIndex,
-          noteIndex: bestNoteIdx,
-          voiceIndex: 0,
-        },
-        from.measureIndex,
-      );
-    },
-    [navigableStaves, selection, currentVisibleMeasure, score.parts, moveCursorTo],
-  );
-
-  const handleGoToBar = (
-    barNumber: number,
-    targetStaff?: { partIndex: number; staffIndex: number },
-  ) => {
-    const base = selection[0] ?? { partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 0 };
-    const from = targetStaff
-      ? { ...base, partIndex: targetStaff.partIndex, staffIndex: targetStaff.staffIndex }
-      : base;
+  const handleGoToBar = (barNumber: number) => {
+    const from = selection[0] ?? { partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 0 };
     const index = printedBarIndex.byNumber.get(barNumber);
     moveCursorTo(
       index !== undefined ? barStart(score, from, index) : goToBar(score, from, barNumber),
@@ -6807,83 +6539,1780 @@ export function ScoreCanvas({
     [enterDrumPiece],
   );
 
-  useScoreKeyboardShortcuts({
-    activeProfile,
-    advancedPalette,
-    applyBulkUpdate,
-    audioPlayer,
-    clipboardRef,
-    currentPage,
-    currentVisibleMeasure,
-    deleteSelectedMarking,
-    enterDrumPiece,
-    entryTargetOverrideRef,
-    fretDigitRef,
-    handleAccidentalChange,
-    handleAddLyrics,
-    handleArticulationChange,
-    handleBowingChange,
-    handleCopy,
-    handleCrossStaffMove,
-    handleCrossStaffReset,
-    handleCut,
-    handleDeleteSelection,
-    handleDottedChangeWithFeedback,
-    handleFilterSelection,
-    handleOpenQuickEntry,
-    handleOrnamentChange,
-    handlePaste,
-    handlePasteAtSpeed,
-    handlePlayInternal,
-    handleRemoveRange,
-    handleRepeatSelection,
-    handleSelectAll,
-    handleSelectSimilar,
-    handleSlurChange,
-    handleStartChordEntry,
-    handleSwapClipboard,
-    handleTieChange,
-    handleTupletShortcut,
-    hasNotationSelection,
-    isConductorStage,
-    isEditMode,
-    isEngraveMode,
-    isFullMeasureSelection,
-    isPlaying,
-    lastEnteredRef,
-    layout,
-    layoutConfig,
-    moveCursorTo,
-    onDownloadPDF,
-    onPlay,
-    onResetZoom,
-    onStop,
-    onUpdateScore,
-    onZoomIn,
-    onZoomOut,
-    reportIfDurationRefused,
-    requirePremium,
-    score,
-    scrollToMeasure,
-    selectedMarking,
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Ignore if typing in input (except special cases handled by input itself)
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.target instanceof HTMLElement && e.target.isContentEditable) return;
+
+      // A dialog or menu owns the keyboard while it is open. Its focus trap can leave
+      // focus on the dialog's own container rather than a field, and letters typed
+      // there used to fall through and re-pitch the selected note behind it.
+      if (e.target instanceof Element && e.target.closest('.MuiModal-root')) return;
+      if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden)')) return;
+
+      // In Conductor Stage / Maestro view mode, keyboard input belongs exclusively to conductor downbeats/gestures
+      if (isConductorStage) return;
+
+      const isCmd = e.metaKey || e.ctrlKey;
+
+      if (isCmd && !e.shiftKey && !e.altKey && (e.key === 'e' || e.key === 'E')) {
+        e.preventDefault();
+        trackEditorAction('engrave_mode_toggle', 'keyboard_shortcut');
+        toggleEngraveMode();
+        return;
+      }
+
+      if (
+        isEngraveMode &&
+        !isCmd &&
+        (e.key === 'ArrowUp' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'ArrowLeft' ||
+          e.key === 'ArrowRight') &&
+        selectedMarking &&
+        onUpdateScore
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 1.0 : 0.25;
+        const dxSp = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dySp = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        const anchor = selectedMarking.start;
+
+        if (selectedMarking.kind === 'beam') {
+          const ns = getNoteFromScore(score, anchor);
+          const prev = ns?.beamOverride ?? {};
+          onUpdateScore(
+            updateNoteInScore(score, anchor, (n) =>
+              n.withBeamOverride({
+                ...prev,
+                leftDy: Number(((prev.leftDy ?? 0) + dySp).toFixed(3)),
+                rightDy: Number(((prev.rightDy ?? 0) + dySp).toFixed(3)),
+                flat: false,
+              }),
+            ),
+          );
+        } else if (selectedMarking.kind === 'stem') {
+          const ns = getNoteFromScore(score, anchor);
+          const prev = ns?.stemLengthDelta ?? 0;
+          onUpdateScore(
+            updateNoteInScore(score, anchor, (n) =>
+              n.withStemLengthDelta(Number((prev - dySp).toFixed(3))),
+            ),
+          );
+        } else if (selectedMarking.kind === 'slur') {
+          const slurNum = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 1;
+          const ns = getNoteFromScore(score, anchor);
+          const activeSlur =
+            ns?.slurs?.find((s) => (s.number ?? 1) === slurNum && s.placement === 'start') ??
+            ns?.slur;
+          const prev = activeSlur?.bezierOffsets ?? {};
+          onUpdateScore(
+            updateNoteInScore(score, anchor, (n) =>
+              n.withSlurBezierOffsets(slurNum, {
+                ...prev,
+                cp1Dx: Number(((prev.cp1Dx ?? 0) + dxSp).toFixed(3)),
+                cp1Dy: Number(((prev.cp1Dy ?? 0) + dySp).toFixed(3)),
+                cp2Dx: Number(((prev.cp2Dx ?? 0) + dxSp).toFixed(3)),
+                cp2Dy: Number(((prev.cp2Dy ?? 0) + dySp).toFixed(3)),
+              }),
+            ),
+          );
+        } else if (selectedMarking.kind === 'tie') {
+          const tieIdx = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 0;
+          const ns = getNoteFromScore(score, anchor);
+          const targetNote = ns?.notes[tieIdx] ?? ns?.notes[0];
+          const activeTie = targetNote?.tieSpans?.find((t) => t.placement === 'start');
+          const prev = activeTie?.bezierOffsets ?? {};
+          onUpdateScore(
+            updateNoteInScore(score, { ...anchor, pitchIndex: tieIdx }, (n) =>
+              n.withTieBezierOffsets(
+                {
+                  ...prev,
+                  cp1Dx: Number(((prev.cp1Dx ?? 0) + dxSp).toFixed(3)),
+                  cp1Dy: Number(((prev.cp1Dy ?? 0) + dySp).toFixed(3)),
+                  cp2Dx: Number(((prev.cp2Dx ?? 0) + dxSp).toFixed(3)),
+                  cp2Dy: Number(((prev.cp2Dy ?? 0) + dySp).toFixed(3)),
+                },
+                tieIdx,
+              ),
+            ),
+          );
+        } else if (BAR_KINDS.has(selectedMarking.kind) || anchor.noteIndex < 0) {
+          const prev = score.measureMetadata[anchor.measureIndex]?.markingOffsets?.[
+            selectedMarking.kind
+          ] ?? {
+            dx: 0,
+            dy: 0,
+          };
+          onUpdateScore(
+            score.withMeasureMarkingOffset(anchor.measureIndex, selectedMarking.kind, {
+              dx: Number((prev.dx + dxSp).toFixed(3)),
+              dy: Number((prev.dy + dySp).toFixed(3)),
+            }),
+          );
+        } else {
+          const ns = getNoteFromScore(score, anchor);
+          const key =
+            selectedMarking.detail !== undefined
+              ? `${selectedMarking.kind}:${selectedMarking.detail}`
+              : selectedMarking.kind;
+          const prev = ns?.markingOffsets?.[key] ??
+            ns?.markingOffsets?.[selectedMarking.kind] ?? { dx: 0, dy: 0 };
+          onUpdateScore(
+            updateNoteInScore(score, anchor, (n) =>
+              n.withMarkingOffset(key, {
+                dx: Number((prev.dx + dxSp).toFixed(3)),
+                dy: Number((prev.dy + dySp).toFixed(3)),
+              }),
+            ),
+          );
+        }
+        return;
+      }
+
+      if (
+        isEngraveMode &&
+        e.altKey &&
+        !isCmd &&
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+        !selectedMarking &&
+        selection.length > 0 &&
+        onUpdateScore
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 1.0 : 0.25;
+        const dxSp = e.key === 'ArrowLeft' ? -step : step;
+        let nextScore = score;
+        const seenCols = new Set<string>();
+
+        for (const sel of selection) {
+          const onsetKey = String(sel.noteIndex);
+          const colId = `${sel.measureIndex}:${onsetKey}`;
+          if (seenCols.has(colId)) continue;
+          seenCols.add(colId);
+          nextScore.parts.forEach((part, pIdx) => {
+            part.staves.forEach((staff, sIdx) => {
+              const m = staff.measures[sel.measureIndex];
+              if (!m) return;
+              const prevVal = m.columnSpacingOverrides?.[onsetKey] ?? 0;
+              nextScore = nextScore.replaceMeasure(
+                pIdx,
+                sIdx,
+                sel.measureIndex,
+                m.withColumnSpacingOverride(onsetKey, Number((prevVal + dxSp).toFixed(3))),
+              );
+            });
+          });
+        }
+        onUpdateScore(nextScore);
+        return;
+      }
+
+      if (
+        isEngraveMode &&
+        e.altKey &&
+        !isCmd &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+        !selectedMarking &&
+        selection.length > 0 &&
+        onUpdateScore
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 1.0 : 0.25;
+        const dyScreenSp = e.key === 'ArrowUp' ? -step : step;
+        let nextScore = score;
+
+        for (const sel of selection) {
+          const ns = getNoteFromScore(nextScore, sel);
+          if (!ns || ns.isRest) continue;
+          const page = layout?.pages[currentPage];
+          const staffLayout = page?.systemLayouts
+            .flatMap((s) => s.staffLayouts)
+            .find(
+              (st) =>
+                st.partIndex === sel.partIndex &&
+                st.staffIndex === sel.staffIndex &&
+                st.measureLayouts.some((m) => m.measureIndex === sel.measureIndex),
+            );
+          const measureLayout = staffLayout?.measureLayouts.find(
+            (m) => m.measureIndex === sel.measureIndex,
+          );
+          const noteLayout = measureLayout
+            ? getAllMeasureNoteLayouts(measureLayout).find(
+                (nl) =>
+                  nl.noteIndex === sel.noteIndex && (nl.voiceIndex || 0) === (sel.voiceIndex || 0),
+              )
+            : undefined;
+          const stemUp = noteLayout ? noteLayout.stemDirection === 'up' : true;
+          const deltaLen = stemUp ? -dyScreenSp : dyScreenSp;
+          const prevDelta = ns.stemLengthDelta ?? 0;
+          nextScore = updateNoteInScore(nextScore, sel, (n) =>
+            n.withStemLengthDelta(Number((prevDelta + deltaLen).toFixed(3))),
+          );
+        }
+        onUpdateScore(nextScore);
+        return;
+      }
+
+      if (
+        isEngraveMode &&
+        !isCmd &&
+        !e.altKey &&
+        (e.key === 'Backspace' || e.key === 'Delete' || e.key === 'r' || e.key === 'R') &&
+        !selectedMarking &&
+        selection.length > 0 &&
+        onUpdateScore
+      ) {
+        e.preventDefault();
+        let nextScore = score;
+
+        for (const sel of selection) {
+          const onsetKey = String(sel.noteIndex);
+          nextScore = updateNoteInScore(nextScore, sel, (n) => n.resetEngraveOverrides());
+          nextScore.parts.forEach((part, pIdx) => {
+            part.staves.forEach((staff, sIdx) => {
+              const m = staff.measures[sel.measureIndex];
+              if (!m) return;
+              nextScore = nextScore.replaceMeasure(
+                pIdx,
+                sIdx,
+                sel.measureIndex,
+                isFullMeasureSelection
+                  ? m.withColumnSpacingOverrides(undefined)
+                  : m.withColumnSpacingOverride(onsetKey, undefined),
+              );
+            });
+          });
+        }
+        onUpdateScore(nextScore);
+        return;
+      }
+
+      if (
+        isEngraveMode &&
+        !isCmd &&
+        !e.altKey &&
+        (e.key === 'Backspace' || e.key === 'Delete' || e.key === 'r' || e.key === 'R') &&
+        selectedMarking &&
+        onUpdateScore
+      ) {
+        e.preventDefault();
+        const anchor = selectedMarking.start;
+
+        if (selectedMarking.kind === 'beam') {
+          onUpdateScore(updateNoteInScore(score, anchor, (n) => n.withBeamOverride(undefined)));
+          return;
+        }
+        if (selectedMarking.kind === 'stem') {
+          onUpdateScore(updateNoteInScore(score, anchor, (n) => n.withStemLengthDelta(undefined)));
+          return;
+        }
+        if (selectedMarking.kind === 'slur') {
+          const slurNum = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 1;
+          onUpdateScore(
+            updateNoteInScore(score, anchor, (n) => n.withSlurBezierOffsets(slurNum, undefined)),
+          );
+          return;
+        }
+        if (selectedMarking.kind === 'tie') {
+          const tieIdx = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 0;
+          onUpdateScore(
+            updateNoteInScore(score, { ...anchor, pitchIndex: tieIdx }, (n) =>
+              n.withTieBezierOffsets(undefined, tieIdx),
+            ),
+          );
+          return;
+        }
+        if (BAR_KINDS.has(selectedMarking.kind) || anchor.noteIndex < 0) {
+          onUpdateScore(
+            score.withMeasureMarkingOffset(anchor.measureIndex, selectedMarking.kind, undefined),
+          );
+          return;
+        }
+
+        const key =
+          selectedMarking.detail !== undefined
+            ? `${selectedMarking.kind}:${selectedMarking.detail}`
+            : selectedMarking.kind;
+        onUpdateScore(
+          updateNoteInScore(score, anchor, (n) =>
+            n.withMarkingOffset(key, undefined).withMarkingOffset(selectedMarking.kind, undefined),
+          ),
+        );
+        return;
+      }
+
+      // Undo, redo and save belong to the application shell so that they keep
+      // working in the piano-roll and kids views. Handling them here as well is
+      // what used to make one Cmd+Z pop two entries off the history.
+      if ((RESERVED_KEY_STRINGS as readonly string[]).includes(buildKeyString(e))) return;
+
+      // When a notation element is selected, pressing up or down arrow should never scroll the page
+      if (hasNotationSelection && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+      }
+
+      const action = resolveKeyEvent(e, activeProfile, { advancedPalette });
+      const special = action?.type === 'special' ? action.value : null;
+
+      // Straight after a note is typed the cursor has moved past it, but these keys still
+      // mean that note: point the edit at it for the length of this key press.
+      const editsTypedNote =
+        special === 'pitch-up' ||
+        special === 'pitch-down' ||
+        special === 'enharmonic' ||
+        !!special?.startsWith('interval-') ||
+        action?.type === 'accidental' ||
+        action?.type === 'articulation' ||
+        action?.type === 'ornament' ||
+        action?.type === 'bowing';
+      const typedNote = isEditMode && editsTypedNote ? lastEnteredRef.current : null;
+
+      if (
+        typedNote &&
+        selection.length === 1 &&
+        sameNotePosition(selection[0], typedNote.cursor) &&
+        getNoteFromScore(score, typedNote.entered)?.isRest === false
+      ) {
+        entryTargetOverrideRef.current = [typedNote.entered];
+        queueMicrotask(() => {
+          entryTargetOverrideRef.current = null;
+        });
+      }
+
+      // "?" opens the shortcut list — the usual key for it, and the only way in
+      // for the standalone viewer and embeds, where the host has no settings
+      // dialog to offer the button from.
+      if (special === 'shortcuts-dialog') {
+        e.preventDefault();
+        trackEditorAction('shortcuts_dialog', 'keyboard_shortcut');
+        setIsShortcutsDialogOpen(true);
+      } else if (
+        special === 'previous-bar' ||
+        special === 'next-bar' ||
+        special === 'score-start' ||
+        special === 'score-end'
+      ) {
+        e.preventDefault();
+        trackEditorAction(special, 'keyboard_shortcut');
+        // With nothing selected, start from the bar in view on the top staff.
+        const sorted =
+          selection.length > 0
+            ? sortSelection(selection)
+            : [
+                {
+                  partIndex: 0,
+                  staffIndex: 0,
+                  measureIndex: currentVisibleMeasure,
+                  noteIndex: 0,
+                  voiceIndex: 0,
+                },
+              ];
+        const backwards = special === 'previous-bar' || special === 'score-start';
+        const from = backwards ? sorted[0] : sorted[sorted.length - 1];
+        const target =
+          special === 'previous-bar'
+            ? previousBar(score, from)
+            : special === 'next-bar'
+              ? nextBar(score, from)
+              : special === 'score-start'
+                ? scoreStart(score, from)
+                : scoreEnd(score, from);
+        moveCursorTo(target, from.measureIndex);
+      } else if (special === 'extend-bar-left' || special === 'extend-bar-right') {
+        if (selection.length === 0) return;
+        e.preventDefault();
+        trackEditorAction(special, 'keyboard_shortcut');
+        const extended = extendSelectionByBar(
+          score,
+          sortSelection(selection),
+          selectionAnchorRef.current,
+          special === 'extend-bar-right',
+        );
+        if (!extended) return;
+        selectionAnchorRef.current = extended.anchor;
+        setIsFullMeasureSelection(false);
+        setSelection(extended.selection);
+      } else if (special === 'go-to-bar') {
+        e.preventDefault();
+        trackEditorAction('go_to_bar', 'keyboard_shortcut');
+        setIsGoToBarOpen(true);
+      } else if (special === 'paste-half' || special === 'paste-double') {
+        if (!isEditMode || !clipboardRef.current) return;
+        e.preventDefault();
+        trackEditorAction(special, 'keyboard_shortcut');
+        handlePasteAtSpeed(special === 'paste-half' ? 'half' : 'double');
+      } else if (
+        special === 'filter-voice-1' ||
+        special === 'filter-voice-2' ||
+        special === 'filter-voice-3' ||
+        special === 'filter-voice-4'
+      ) {
+        if (selection.length === 0) return;
+        e.preventDefault();
+        trackEditorAction(special, 'keyboard_shortcut');
+        const filterIdx =
+          special === 'filter-voice-1'
+            ? 0
+            : special === 'filter-voice-2'
+              ? 1
+              : special === 'filter-voice-3'
+                ? 2
+                : 3;
+        handleFilterSelection(filterIdx);
+      } else if (special === 'remove-range' && !isFullMeasureSelection) {
+        if (!isEditMode || selection.length === 0) return;
+        e.preventDefault();
+        trackEditorAction('remove_range', 'keyboard_shortcut');
+        handleRemoveRange();
+      } else if (special?.startsWith('tuplet-')) {
+        if (!isEditMode || selection.length === 0) return;
+        e.preventDefault();
+        trackEditorAction(special, 'keyboard_shortcut');
+        handleTupletShortcut(Number(special.slice('tuplet-'.length)));
+      } else if (special?.startsWith('interval-')) {
+        if (!isEditMode || selection.length === 0) return;
+        e.preventDefault();
+        trackEditorAction(special, 'keyboard_shortcut');
+        trackNoteEntry('keyboard_shortcut', 'chord');
+        const interval = Number(special.slice('interval-'.length));
+        const targets = entryTargetOverrideRef.current ?? selection;
+        const updated = applyBulkUpdate((currScore, sel) =>
+          updateNoteInScore(currScore, sel, (n) =>
+            addIntervalAbove(n, interval, currScore.getKeySignatureAt(sel.measureIndex)),
+          ),
+        );
+        const added = updated && getNoteFromScore(updated, targets[0]);
+        const top = added && topPitch(added);
+        if (top) audioPlayer?.playPitch(top, 500, updated.parts[targets[0].partIndex]?.instrument);
+      } else if (
+        isEditMode &&
+        !isCmd &&
+        e.shiftKey &&
+        (e.key === 'T' ||
+          e.key === 'K' ||
+          e.key === 'M' ||
+          ((e.key === 'D' || e.key === 'C') &&
+            (e.altKey || isFullMeasureSelection || selection.length !== 1)))
+      ) {
+        e.preventDefault();
+        const k = e.key.toUpperCase();
+        const mode: QuickEntryMode =
+          k === 'T'
+            ? 'time'
+            : k === 'K'
+              ? 'key'
+              : k === 'M'
+                ? 'tempo'
+                : k === 'D'
+                  ? 'dynamic'
+                  : 'clef';
+        handleOpenQuickEntry(mode);
+        return;
+      } else if (isCmd && e.shiftKey && (e.key === 'k' || e.key === 'K')) {
+        if (!isEditMode) return;
+        e.preventDefault();
+        trackEditorAction('chordSymbol', 'keyboard_shortcut');
+        handleStartChordEntry();
+      } else if (isCmd && e.shiftKey && !e.altKey && (e.key === 'x' || e.key === 'X')) {
+        // MuseScore's Swap with clipboard.
+        if (!isEditMode || !clipboardRef.current || selection.length === 0) return;
+        e.preventDefault();
+        trackEditorAction('swap_clipboard', 'keyboard_shortcut');
+        handleSwapClipboard();
+      } else if (isCmd && e.shiftKey && (e.key === 'a' || e.key === 'A')) {
+        if (selection.length === 0) return;
+        e.preventDefault();
+        trackEditorAction('select_similar', 'keyboard_shortcut');
+        handleSelectSimilar();
+      } else if (isCmd && e.key === 'k') {
+        e.preventDefault();
+        trackEditorAction('keySignature', 'keyboard_shortcut');
+        setIsKeyDialogOpen(true);
+      } else if (isCmd && e.key === 'm') {
+        e.preventDefault();
+        trackEditorAction('timeSignature', 'keyboard_shortcut');
+        setIsTimeDialogOpen(true);
+      } else if (isCmd && e.key === 'l') {
+        e.preventDefault();
+        trackEditorAction('lyrics', 'keyboard_shortcut');
+        handleAddLyrics();
+      } else if (isCmd && e.key === 'o') {
+        e.preventDefault();
+        trackEditorAction('open_file', 'keyboard_shortcut');
+        // Opens the file picker the toolbar keeps hidden in the DOM.
+        document.querySelector<HTMLInputElement>('input[type="file"]')?.click();
+      } else if (isCmd && e.key === 'p') {
+        e.preventDefault();
+        trackEditorAction('export_pdf', 'keyboard_shortcut');
+        trackDownload('pdf');
+        onDownloadPDF?.();
+      } else if (isCmd && (e.key === '=' || e.key === '+')) {
+        e.preventDefault();
+        trackEditorAction('zoomIn', 'keyboard_shortcut');
+        onZoomIn();
+      } else if (isCmd && e.key === '-') {
+        e.preventDefault();
+        trackEditorAction('zoomOut', 'keyboard_shortcut');
+        onZoomOut();
+      } else if (isCmd && e.key === '0') {
+        e.preventDefault();
+        trackEditorAction('zoomReset', 'keyboard_shortcut');
+        onResetZoom();
+      } else if (isCmd && (e.key === 'a' || e.key === 'A')) {
+        e.preventDefault();
+        trackEditorAction('select_all', 'keyboard_shortcut');
+        handleSelectAll();
+        return;
+      } else if (isCmd && e.key === 'c') {
+        if (selection.length === 0) return;
+        e.preventDefault();
+        trackEditorAction('copy', 'keyboard_shortcut');
+        handleCopy();
+      } else if (isCmd && e.key === 'x') {
+        if (!isEditMode || selection.length === 0) return;
+        e.preventDefault();
+        trackEditorAction('cut', 'keyboard_shortcut');
+        handleCut();
+      } else if (isCmd && e.key === 'v') {
+        if (!isEditMode || !clipboardRef.current) return;
+        e.preventDefault();
+        trackEditorAction('paste', 'keyboard_shortcut');
+        handlePaste();
+      } else if (special === 'repeat-selection' && isEditMode && selection.length > 0) {
+        e.preventDefault();
+        trackEditorAction('repeat', 'keyboard_shortcut');
+        handleRepeatSelection();
+        return;
+      } else if (
+        layoutConfig.scoreType === 'chordChart' &&
+        isFullMeasureSelection &&
+        selection.length === 1 &&
+        !isCmd &&
+        !e.altKey
+      ) {
+        // Chord Chart mode: typing builds up the chord symbol on the selected measure
+        // directly (instead of triggering note-entry shortcuts like durations/articulations),
+        // and Enter advances to the next measure so users can type a whole chart in one pass.
+        const sel = selection[0];
+
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const staff = score.parts[sel.partIndex]?.staves[sel.staffIndex];
+          const nextMeasureIndex = sel.measureIndex + 1;
+
+          if (staff && nextMeasureIndex < staff.measures.length) {
+            setSelection([{ ...sel, measureIndex: nextMeasureIndex, noteIndex: 0, voiceIndex: 0 }]);
+            setIsFullMeasureSelection(true);
+          }
+          return;
+        }
+
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setSelection([]);
+          setIsFullMeasureSelection(false);
+          return;
+        }
+
+        if (e.key === 'Backspace' || e.key === 'Delete') {
+          e.preventDefault();
+          const current = getNoteAt(score, sel)?.chord || '';
+          const updated = current.slice(0, -1);
+          applyBulkUpdate((currScore, s) =>
+            updateNoteInScore(currScore, s, (n) => n.withChord(updated || undefined)),
+          );
+          return;
+        }
+
+        if (e.key.length === 1 && e.key !== ' ') {
+          e.preventDefault();
+          const current = getNoteAt(score, sel)?.chord || '';
+          applyBulkUpdate((currScore, s) =>
+            updateNoteInScore(currScore, s, (n) => n.withChord(current + e.key)),
+          );
+          return;
+        }
+      } else if (special === 'clear-selection') {
+        e.preventDefault();
+        setSelection([]);
+        setIsFullMeasureSelection(false);
+        setSelectedMarking(null);
+        setSelectedRoadmap(null);
+        setGhostNote(null);
+        return;
+      } else if (special === 'system-break' || special === 'page-break') {
+        if (!isEditMode || !onUpdateScore || selection.length === 0) return;
+        e.preventDefault();
+        trackEditorAction(
+          special === 'page-break' ? 'pageBreak' : 'systemBreak',
+          'keyboard_shortcut',
+        );
+
+        const measureIndices = Array.from(new Set(selection.map((s) => s.measureIndex)));
+        let newScore = score;
+
+        for (const mIdx of measureIndices) {
+          const firstSel = selection.find((s) => s.measureIndex === mIdx);
+          if (!firstSel) continue;
+
+          if (singlePartIndex !== undefined) {
+            const existingOverride = newScore.parts[singlePartIndex]?.layoutOverrides?.[mIdx];
+            const currentSys =
+              existingOverride?.systemBreak ?? Boolean(newScore.measureMetadata[mIdx]?.systemBreak);
+            const currentPage =
+              existingOverride?.pageBreak ?? Boolean(newScore.measureMetadata[mIdx]?.pageBreak);
+            newScore = newScore.withPartLayoutOverride(
+              singlePartIndex,
+              mIdx,
+              special === 'page-break' ? { pageBreak: !currentPage } : { systemBreak: !currentSys },
+            );
+          } else {
+            const toggleSys = !newScore.measureMetadata[mIdx]?.systemBreak;
+            const togglePage = !newScore.measureMetadata[mIdx]?.pageBreak;
+
+            newScore = newScore.withMeasureMetadata(
+              mIdx,
+              special === 'page-break' ? { pageBreak: togglePage } : { systemBreak: toggleSys },
+            );
+          }
+        }
+        onUpdateScore(newScore);
+      } else if (special === 'delete' || special === 'remove-range') {
+        // On whole bars, removing the range and deleting are the same: the bars go.
+        // In Engrave Mode, Delete/Backspace resets engraving overrides (handled above), never deletes notes/bars.
+        if (!isEditMode || isEngraveMode || !onUpdateScore) return;
+
+        if (deleteSelectedMarking()) {
+          e.preventDefault();
+          trackEditorAction('delete_marking', 'keyboard_shortcut');
+          return;
+        }
+
+        if (isFullMeasureSelection && selection.length > 0) {
+          e.preventDefault();
+          trackEditorAction('removeMeasure', 'keyboard_shortcut');
+          // Double-click / Vertical measure selection: remove whole measure from score across staves
+          const measureIndices = Array.from(new Set(selection.map((s) => s.measureIndex))).sort(
+            (a, b) => b - a,
+          );
+
+          let newScore = score;
+
+          for (const mIdx of measureIndices) {
+            newScore = newScore.deleteMeasure(mIdx);
+          }
+
+          onUpdateScore(newScore);
+          // Land on the bar that moved up into the gap, or the new last bar.
+          const base = sortSelection(selection)[0];
+          const measureCount =
+            newScore.parts[base.partIndex]?.staves[base.staffIndex]?.measures.length ?? 0;
+          setSelection(
+            measureCount > 0
+              ? [
+                  {
+                    ...base,
+                    measureIndex: Math.min(
+                      measureIndices[measureIndices.length - 1],
+                      measureCount - 1,
+                    ),
+                    noteIndex: 0,
+                    voiceIndex: 0,
+                    pitchIndex: undefined,
+                  },
+                ]
+              : [],
+          );
+          setIsFullMeasureSelection(false);
+          return;
+        }
+
+        if (selection.length > 0) {
+          e.preventDefault();
+          trackEditorAction('delete', 'keyboard_shortcut');
+          handleDeleteSelection();
+        }
+      } else if (
+        isEditMode &&
+        e.shiftKey &&
+        /^Digit[1-9]$/.test(e.code) &&
+        isTabSelection(score, selection)
+      ) {
+        // Durations keep working on tablature, one modifier away — Shift is read from the
+        // physical key because Shift+1 arrives as "!" on most layouts.
+        e.preventDefault();
+        const durationsMap: Record<string, Duration> = {
+          Digit1: Duration.Whole,
+          Digit2: Duration.Half,
+          Digit3: Duration.Quarter,
+          Digit4: Duration.Eighth,
+          Digit5: Duration.Sixteenth,
+          Digit6: Duration.ThirtySecond,
+          Digit7: Duration.SixtyFourth,
+          Digit8: Duration.OneHundredTwentyEighth,
+          Digit9: Duration.TwoHundredFiftySixth,
+        };
+        const dur = durationsMap[e.code];
+        trackEditorAction(`duration:${dur}`, 'keyboard_shortcut');
+        setToolState((prev) => ({ ...prev, duration: dur as unknown as NoteDuration }));
+
+        if (selection.length > 0) {
+          const updated = applyBulkUpdate((currScore, sel) => {
+            const note = getNoteFromScore(currScore, sel);
+            if (!note) return currScore;
+            return currScore.changeNoteDuration(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              dur,
+              note.dotCount,
+              sel.voiceIndex || 0,
+              !!layoutConfig.isFreeStyle,
+            );
+          });
+          reportIfDurationRefused(updated, { duration: dur });
+        }
+      } else if (isEditMode && e.key === ';' && isTabSelection(score, selection)) {
+        // Tablature gives 0 to the open string, so rests move to ";" as in MuseScore.
+        e.preventDefault();
+        trackEditorAction('rest', 'keyboard_shortcut');
+        trackNoteEntry('keyboard_shortcut', 'rest');
+        applyBulkUpdate((currScore, sel) => {
+          const note = getNoteFromScore(currScore, sel);
+          if (!note) return currScore;
+          const cleanScore = removeSlursForNote(currScore, sel);
+          return cleanScore.replaceNote(
+            sel.partIndex,
+            sel.staffIndex,
+            sel.measureIndex,
+            sel.noteIndex,
+            note.withRest(!note.notes[0]?.isRest).withoutTab(),
+            sel.voiceIndex || 0,
+          );
+        });
+      } else if (
+        isEditMode &&
+        /^[0-9]$/.test(e.key) &&
+        !e.shiftKey &&
+        isTabSelection(score, selection)
+      ) {
+        // On tablature a bare digit is a fret number, the way every tab editor works.
+        // Durations move to Shift+digit, and 0 stops meaning "toggle rest" here because an
+        // open string is far and away the more common thing to type.
+        e.preventDefault();
+        trackNoteEntry('keyboard_shortcut', 'note');
+        const digit = parseInt(e.key, 10);
+
+        applyBulkUpdate((currScore, sel) => {
+          const context = getTabContext(currScore, sel);
+          if (!context) return currScore;
+          const note = getNoteFromScore(currScore, sel);
+          if (!note) return currScore;
+
+          const { fret, buffer } = accumulateFretDigit(digit, sel, fretDigitRef.current);
+          fretDigitRef.current = buffer;
+
+          const string = clampString(currentString(note, sel), context.stringCount);
+          const voiced = note.notes[0]?.isRest ? note.withRest(false) : note;
+
+          return currScore.replaceNote(
+            sel.partIndex,
+            sel.staffIndex,
+            sel.measureIndex,
+            sel.noteIndex,
+            voiced.withTab(fret, string, sel.pitchIndex, context.tuning, context.capo),
+            sel.voiceIndex || 0,
+          );
+        });
+      } else if (isEditMode && action?.type === 'duration') {
+        e.preventDefault();
+        const dur = action.value;
+        trackEditorAction(`duration:${dur}`, 'keyboard_shortcut');
+        setToolState((prev) => ({ ...prev, duration: dur as unknown as NoteDuration }));
+
+        if (selection.length > 0) {
+          const updated = applyBulkUpdate((currScore, sel) => {
+            const part = currScore.parts[sel.partIndex];
+            if (!part) return currScore;
+            const note = getNoteFromScore(currScore, sel);
+            if (!note) return currScore;
+            return currScore.changeNoteDuration(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              dur,
+              note.dotCount,
+              sel.voiceIndex || 0,
+              !!layoutConfig.isFreeStyle,
+            );
+          });
+          reportIfDurationRefused(updated, { duration: dur });
+        }
+      } else if (isEditMode && special === 'rest-mode') {
+        e.preventDefault();
+        trackEditorAction('rest', 'keyboard_shortcut');
+        const newVal = !toolState.isRest;
+        if (newVal) trackNoteEntry('keyboard_shortcut', 'rest');
+        setToolState((prev) => ({ ...prev, isRest: newVal }));
+        if (selection.length > 0) {
+          applyBulkUpdate((currScore, sel) => {
+            const part = currScore.parts[sel.partIndex];
+            if (!part) return currScore;
+            const note = getNoteFromScore(currScore, sel);
+            if (!note) return currScore;
+
+            const cleanScore = newVal ? removeSlursForNote(currScore, sel) : currScore;
+            const newNote = note.withRest(newVal);
+            return cleanScore.replaceNote(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              newNote,
+              sel.voiceIndex || 0,
+            );
+          });
+        }
+      } else if (isEditMode && special === 'toggle-dot') {
+        e.preventDefault();
+        trackEditorAction('dot', 'keyboard_shortcut');
+        handleDottedChangeWithFeedback(toolState.dotCount ? 0 : 1);
+      } else if (isEditMode && special === 'enharmonic') {
+        e.preventDefault();
+        trackEditorAction('enharmonic', 'keyboard_shortcut');
+        if (selection.length > 0) {
+          applyBulkUpdate((currScore, sel) => {
+            return updateNoteInScore(currScore, sel, (n, pitchIndex) =>
+              n.toggleEnharmonic(pitchIndex),
+            );
+          });
+        }
+      } else if (special === 'pitch-up') {
+        if (!isEditMode || isEngraveMode) return;
+        e.preventDefault();
+        trackNoteEntry('keyboard_shortcut', 'pitch_change');
+
+        // On a drum staff a semitone means nothing: the arrow steps the hit to the next drum
+        // up the kit instead — snare to cross-stick, ride to its bell, hi-hat to open hi-hat.
+        const drumTargets = entryTargetOverrideRef.current ?? selection;
+        const drumPart =
+          drumTargets.length > 0 ? kitPiecesForPart(score, drumTargets[0].partIndex) : undefined;
+
+        if (drumPart) {
+          let stepped = score;
+          let heard: number | undefined;
+
+          for (const sel of drumTargets) {
+            const pieces = kitPiecesForPart(stepped, sel.partIndex);
+            const note = getNoteFromScore(stepped, sel);
+            const moved = pieces && note && stepDrum(note, pieces, 'up', sel.pitchIndex);
+            if (!moved) continue;
+            stepped = stepped.replaceNote(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              moved,
+              sel.voiceIndex || 0,
+            );
+            heard = moved.notes[sel.pitchIndex ?? 0]?.unpitched;
+          }
+          if (stepped !== score) {
+            onUpdateScore?.(stepped);
+            if (heard !== undefined) audioPlayer?.playDrum(heard);
+          }
+          return;
+        }
+
+        // Transpose Up
+        const isShift = e.shiftKey;
+        const isCtrlOrCmd = e.ctrlKey || e.metaKey;
+
+        applyBulkUpdate((currScore, sel) => {
+          const note = getNoteFromScore(currScore, sel);
+          if (!note) return currScore;
+          const staff = currScore.parts[sel.partIndex]?.staves[sel.staffIndex];
+          if (!staff) return currScore;
+
+          if (staff.clef === Clef.Tab) {
+            const context = getTabContext(currScore, sel);
+            if (!context) return currScore;
+            const targetIndex =
+              sel.pitchIndex !== undefined &&
+              sel.pitchIndex >= 0 &&
+              sel.pitchIndex < note.notes.length
+                ? sel.pitchIndex
+                : 0;
+            const targetNote = note.notes[targetIndex];
+
+            if (e.altKey && isShift) {
+              // Alt+Shift nudges the fret itself, and the pitch follows it.
+              const newFret = Math.max(0, (targetNote.fret ?? 0) + 1);
+              return currScore.replaceNote(
+                sel.partIndex,
+                sel.staffIndex,
+                sel.measureIndex,
+                sel.noteIndex,
+                note.withTab(
+                  newFret,
+                  targetNote.string ?? 1,
+                  targetIndex,
+                  context.tuning,
+                  context.capo,
+                ),
+                sel.voiceIndex || 0,
+              );
+            }
+
+            if (isCtrlOrCmd) {
+              // Move the note to the neighbouring string without changing what it sounds.
+              // Strings are numbered from the top down, so going up the staff means a
+              // lower string number.
+              const nextString = clampString((targetNote.string ?? 1) + -1, context.stringCount);
+              if (nextString === targetNote.string) return currScore;
+              const midi = targetNote.pitch?.midiNumber;
+              if (midi === undefined) return currScore;
+              const open = openStringMidi(context.tuning, nextString, context.capo);
+              const newFret = open === null ? -1 : midi - open;
+              // Refuse rather than invent: the pitch simply is not on that string.
+              if (newFret < 0 || newFret > DEFAULT_MAX_FRET) return currScore;
+
+              return currScore.replaceNote(
+                sel.partIndex,
+                sel.staffIndex,
+                sel.measureIndex,
+                sel.noteIndex,
+                note.withTab(newFret, nextString, targetIndex, context.tuning, context.capo),
+                sel.voiceIndex || 0,
+              );
+            }
+
+            // Plain arrows change the pitch, exactly as on a pitched staff, and the fret
+            // is re-derived so the number under the player's eye matches the sound.
+            const moved = isShift
+              ? note.transpose(1, sel.pitchIndex)
+              : note.transposeDiatonic(1, sel.pitchIndex);
+
+            return currScore.replaceNote(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              moved.withTabFromPitch(context.tuning, context.capo, targetNote.fret),
+              sel.voiceIndex || 0,
+            );
+          }
+
+          let transposed: NoteSet;
+
+          if (isCtrlOrCmd) {
+            transposed = note.transposeOctave(1, sel.pitchIndex);
+          } else if (isShift) {
+            transposed = note.transpose(1, sel.pitchIndex);
+          } else {
+            transposed = note.transposeDiatonic(1, sel.pitchIndex);
+          }
+
+          return currScore.replaceNote(
+            sel.partIndex,
+            sel.staffIndex,
+            sel.measureIndex,
+            sel.noteIndex,
+            transposed,
+            sel.voiceIndex || 0,
+          );
+        });
+
+        // Play feedback (only for one)
+        const heard = entryTargetOverrideRef.current ?? selection;
+
+        if (audioPlayer && heard.length > 0) {
+          const last = heard[heard.length - 1];
+          const note = getNoteFromScore(score, last);
+
+          if (note) {
+            const targetNote =
+              last.pitchIndex !== undefined &&
+              last.pitchIndex >= 0 &&
+              last.pitchIndex < note.notes.length
+                ? note.notes[last.pitchIndex]
+                : note.notes[0];
+            let playPitch: Pitch | undefined;
+            if (isCtrlOrCmd) playPitch = targetNote.transposeOctave(1).pitch;
+            else if (isShift) playPitch = targetNote.transpose(1).pitch;
+            else playPitch = targetNote.transposeDiatonic(1).pitch;
+
+            if (playPitch)
+              audioPlayer.playPitch(playPitch, undefined, score.parts[last.partIndex]?.instrument);
+          }
+        }
+      } else if (special === 'pitch-down') {
+        if (!isEditMode || isEngraveMode) return;
+        e.preventDefault();
+        trackNoteEntry('keyboard_shortcut', 'pitch_change');
+
+        // On a drum staff a semitone means nothing: the arrow steps the hit to the next drum
+        // down the kit instead — snare to cross-stick, ride to its bell, hi-hat to open hi-hat.
+        const drumTargets = entryTargetOverrideRef.current ?? selection;
+        const drumPart =
+          drumTargets.length > 0 ? kitPiecesForPart(score, drumTargets[0].partIndex) : undefined;
+
+        if (drumPart) {
+          let stepped = score;
+          let heard: number | undefined;
+
+          for (const sel of drumTargets) {
+            const pieces = kitPiecesForPart(stepped, sel.partIndex);
+            const note = getNoteFromScore(stepped, sel);
+            const moved = pieces && note && stepDrum(note, pieces, 'down', sel.pitchIndex);
+            if (!moved) continue;
+            stepped = stepped.replaceNote(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              moved,
+              sel.voiceIndex || 0,
+            );
+            heard = moved.notes[sel.pitchIndex ?? 0]?.unpitched;
+          }
+          if (stepped !== score) {
+            onUpdateScore?.(stepped);
+            if (heard !== undefined) audioPlayer?.playDrum(heard);
+          }
+          return;
+        }
+
+        // Transpose Down
+        const isShift = e.shiftKey;
+        const isCtrlOrCmd = e.ctrlKey || e.metaKey;
+
+        applyBulkUpdate((currScore, sel) => {
+          const note = getNoteFromScore(currScore, sel);
+          if (!note) return currScore;
+          const staff = currScore.parts[sel.partIndex]?.staves[sel.staffIndex];
+          if (!staff) return currScore;
+
+          if (staff.clef === Clef.Tab) {
+            const context = getTabContext(currScore, sel);
+            if (!context) return currScore;
+            const targetIndex =
+              sel.pitchIndex !== undefined &&
+              sel.pitchIndex >= 0 &&
+              sel.pitchIndex < note.notes.length
+                ? sel.pitchIndex
+                : 0;
+            const targetNote = note.notes[targetIndex];
+
+            if (e.altKey && isShift) {
+              // Alt+Shift nudges the fret itself, and the pitch follows it.
+              const newFret = Math.max(0, (targetNote.fret ?? 0) - 1);
+              return currScore.replaceNote(
+                sel.partIndex,
+                sel.staffIndex,
+                sel.measureIndex,
+                sel.noteIndex,
+                note.withTab(
+                  newFret,
+                  targetNote.string ?? 1,
+                  targetIndex,
+                  context.tuning,
+                  context.capo,
+                ),
+                sel.voiceIndex || 0,
+              );
+            }
+
+            if (isCtrlOrCmd) {
+              // Move the note to the neighbouring string without changing what it sounds.
+              // Strings are numbered from the top down, so going down the staff means a
+              // higher string number.
+              const nextString = clampString((targetNote.string ?? 1) + 1, context.stringCount);
+              if (nextString === targetNote.string) return currScore;
+              const midi = targetNote.pitch?.midiNumber;
+              if (midi === undefined) return currScore;
+              const open = openStringMidi(context.tuning, nextString, context.capo);
+              const newFret = open === null ? -1 : midi - open;
+              // Refuse rather than invent: the pitch simply is not on that string.
+              if (newFret < 0 || newFret > DEFAULT_MAX_FRET) return currScore;
+
+              return currScore.replaceNote(
+                sel.partIndex,
+                sel.staffIndex,
+                sel.measureIndex,
+                sel.noteIndex,
+                note.withTab(newFret, nextString, targetIndex, context.tuning, context.capo),
+                sel.voiceIndex || 0,
+              );
+            }
+
+            // Plain arrows change the pitch, exactly as on a pitched staff, and the fret
+            // is re-derived so the number under the player's eye matches the sound.
+            const moved = isShift
+              ? note.transpose(-1, sel.pitchIndex)
+              : note.transposeDiatonic(-1, sel.pitchIndex);
+
+            return currScore.replaceNote(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              moved.withTabFromPitch(context.tuning, context.capo, targetNote.fret),
+              sel.voiceIndex || 0,
+            );
+          }
+
+          let transposed: NoteSet;
+
+          if (isCtrlOrCmd) {
+            transposed = note.transposeOctave(-1, sel.pitchIndex);
+          } else if (isShift) {
+            transposed = note.transpose(-1, sel.pitchIndex);
+          } else {
+            transposed = note.transposeDiatonic(-1, sel.pitchIndex);
+          }
+
+          return currScore.replaceNote(
+            sel.partIndex,
+            sel.staffIndex,
+            sel.measureIndex,
+            sel.noteIndex,
+            transposed,
+            sel.voiceIndex || 0,
+          );
+        });
+
+        const heard = entryTargetOverrideRef.current ?? selection;
+
+        if (audioPlayer && heard.length > 0) {
+          const last = heard[heard.length - 1];
+          const note = getNoteFromScore(score, last);
+
+          if (note) {
+            const targetNote =
+              last.pitchIndex !== undefined &&
+              last.pitchIndex >= 0 &&
+              last.pitchIndex < note.notes.length
+                ? note.notes[last.pitchIndex]
+                : note.notes[0];
+            let playPitch: Pitch | undefined;
+            if (isCtrlOrCmd) playPitch = targetNote.transposeOctave(-1).pitch;
+            else if (isShift) playPitch = targetNote.transpose(-1).pitch;
+            else playPitch = targetNote.transposeDiatonic(-1).pitch;
+
+            if (playPitch)
+              audioPlayer.playPitch(playPitch, undefined, score.parts[last.partIndex]?.instrument);
+          }
+        }
+      } else if (special === 'move-right') {
+        if (!isEditMode || selection.length === 0) return;
+        e.preventDefault();
+
+        // From a range, step on from its far end rather than from inside it.
+        const baseSel = isFullMeasureSelection
+          ? selection[0]
+          : sortSelection(selection)[selection.length - 1];
+
+        if (isFullMeasureSelection) {
+          setIsFullMeasureSelection(false);
+        }
+
+        const part = score.parts[baseSel.partIndex];
+        const staff = part?.staves[baseSel.staffIndex];
+        if (!staff) return;
+
+        const measure = staff.measures[baseSel.measureIndex];
+        const vIdx = baseSel.voiceIndex || 0;
+        const voice = measure?.getVoice(vIdx) || [];
+
+        let nextSel: NoteSelection;
+
+        if (baseSel.noteIndex < voice.length - 1) {
+          nextSel = { ...baseSel, noteIndex: baseSel.noteIndex + 1 };
+        } else if (baseSel.measureIndex < staff.measures.length - 1) {
+          const nextMeasure = staff.measures[baseSel.measureIndex + 1];
+          const nextVIdx = nextMeasure?.getVoice(vIdx)?.length ? vIdx : 0;
+          nextSel = {
+            ...baseSel,
+            measureIndex: baseSel.measureIndex + 1,
+            noteIndex: 0,
+            voiceIndex: nextVIdx,
+          };
+        } else {
+          nextSel = { ...baseSel };
+        }
+        setSelection([nextSel]);
+        playSelectedNote(score, nextSel, audioPlayer);
+      } else if (special === 'move-left') {
+        if (!isEditMode || selection.length === 0) return;
+        e.preventDefault();
+
+        const baseSel = isFullMeasureSelection ? selection[0] : sortSelection(selection)[0];
+
+        if (isFullMeasureSelection) {
+          setIsFullMeasureSelection(false);
+        }
+
+        const part = score.parts[baseSel.partIndex];
+        const staff = part?.staves[baseSel.staffIndex];
+        if (!staff) return;
+
+        let prevSel: NoteSelection;
+
+        if (baseSel.noteIndex > 0) {
+          prevSel = { ...baseSel, noteIndex: baseSel.noteIndex - 1 };
+        } else if (baseSel.measureIndex > 0) {
+          const prevMeasure = staff.measures[baseSel.measureIndex - 1];
+          const vIdx = baseSel.voiceIndex || 0;
+          const prevVIdx = prevMeasure?.getVoice(vIdx)?.length ? vIdx : 0;
+          const prevVoice = prevMeasure?.getVoice(prevVIdx) || [];
+          prevSel = {
+            ...baseSel,
+            measureIndex: baseSel.measureIndex - 1,
+            noteIndex: Math.max(0, prevVoice.length - 1),
+            voiceIndex: prevVIdx,
+          };
+        } else {
+          prevSel = { ...baseSel };
+        }
+        setSelection([prevSel]);
+        playSelectedNote(score, prevSel, audioPlayer);
+      } else if (!isCmd && !e.altKey && /^[a-gA-G]$/.test(e.key)) {
+        if (!isEditMode || !onUpdateScore) return;
+        e.preventDefault();
+
+        // On a drum staff the letters name drums, not pitches: A hi-hat, B bass drum, C crash,
+        // D snare, E ride, F floor tom, G high tom — and on a single-instrument line, any letter
+        // is that instrument.
+        const drumPieces =
+          selection.length === 1 ? kitPiecesForPart(score, selection[0].partIndex) : undefined;
+
+        if (drumPieces) {
+          const piece = kitPieceForKey(drumPieces, e.key);
+
+          if (piece && enterDrumPiece(piece, e.shiftKey)) {
+            trackNoteEntry('keyboard_shortcut', e.shiftKey ? 'chord' : 'note');
+          }
+          return;
+        }
+
+        const noteName = e.key.toUpperCase();
+        // Shift+letter stacks a pitch onto the note under the cursor instead of
+        // replacing it, which is how chords are typed in MuseScore and Dorico.
+        const addToChord = e.shiftKey;
+
+        if (addToChord && selection.length === 1) {
+          const target = chordEntryTarget(score, selection[0]);
+          const chord = target && getNoteFromScore(score, target);
+          const top = chord && topPitch(chord);
+
+          // With nothing to stack onto — a rest at the start of the voice — the letter is
+          // entered as a plain note below.
+          if (target && top) {
+            const newPitch = pitchForLetter(
+              noteName,
+              top,
+              'above',
+              score.getKeySignatureAt(target.measureIndex),
+            );
+            audioPlayer?.playPitch(newPitch, 500, score.parts[target.partIndex]?.instrument);
+            const stacked = updateNoteInScore(score, target, (n) =>
+              n.withNotes([...n.notes, new Note(n.duration, newPitch, false, n.dotCount)]),
+            );
+            const pitchIndex = getNoteFromScore(stacked, target)?.notes.findIndex(
+              (n) => n.pitch?.midiNumber === newPitch.midiNumber,
+            );
+            onUpdateScore(stacked);
+            trackNoteEntry('keyboard_shortcut', 'chord');
+            lastEnteredRef.current = {
+              entered: { ...target, pitchIndex: pitchIndex !== -1 ? pitchIndex : undefined },
+              cursor: selection[0],
+            };
+            return;
+          }
+        }
+
+        // The common case — typing onto the cursor rest — goes in at the chosen duration and,
+        // when it outlasts the bar, is tied over the barline instead of being cut short.
+        const cursorSel = selection.length === 1 ? selection[0] : null;
+        const cursorNote = cursorSel && getNoteFromScore(score, cursorSel);
+
+        if (cursorSel && cursorNote?.isRest && !toolState.isInsertMode) {
+          const rawPitch = pitchForLetter(
+            noteName,
+            letterEntryReference(score, cursorSel),
+            'nearest',
+            score.getKeySignatureAt(cursorSel.measureIndex),
+          );
+          // Only a chosen accidental replaces the key's: applying "none" would turn the F♯ that
+          // D major gives an F into F♮.
+          const pitchedNote = toolState.accidental
+            ? cursorNote.withPitch(rawPitch).applyAccidental(toolState.accidental)
+            : cursorNote.withPitch(rawPitch);
+          const soundPitch = pitchedNote.notes[0]?.pitch ?? rawPitch;
+          audioPlayer?.playPitch(soundPitch, 500, score.parts[cursorSel.partIndex]?.instrument);
+
+          const result = enterNote(
+            score,
+            cursorSel,
+            pitchedNote,
+            toolState.duration as Duration,
+            toolState.dotCount,
+            { tieOverBarline: !layoutConfig.isFreeStyle },
+          );
+          onUpdateScore(result.score);
+          trackNoteEntry('keyboard_shortcut', 'note');
+          setSelection([result.cursor]);
+          lastEnteredRef.current = { entered: result.entered, cursor: result.cursor };
+          return;
+        }
+
+        const updatedScore = applyBulkUpdate(
+          (currScore, sel) => {
+            const note = getNoteFromScore(currScore, sel);
+            if (!note) return currScore;
+            const vIdx = sel.voiceIndex || 0;
+
+            // A stacked letter goes above the chord's top note; otherwise the octave is
+            // the one nearest the previous note, so typing up a scale keeps going up.
+            const chordTop = addToChord && !note.isRest ? topPitch(note) : undefined;
+            const keySignature = currScore.getKeySignatureAt(sel.measureIndex);
+            const rawPitch = chordTop
+              ? pitchForLetter(noteName, chordTop, 'above', keySignature)
+              : pitchForLetter(
+                  noteName,
+                  letterEntryReference(currScore, sel),
+                  'nearest',
+                  keySignature,
+                );
+
+            const accidental = toolState.accidental || undefined;
+            const soundPitch = accidental
+              ? rawPitch.withAlter(alterForAccidental(accidental))
+              : rawPitch;
+
+            // Play the new pitch
+            audioPlayer?.playPitch(soundPitch, 500, currScore.parts[sel.partIndex]?.instrument);
+
+            if (addToChord && !note.isRest) {
+              const plainChordNote = new Note(note.duration, rawPitch, false, note.dotCount);
+              const chordNote = accidental
+                ? plainChordNote.applyAccidental(accidental)
+                : plainChordNote;
+              const soundMidi = chordNote.pitch?.midiNumber ?? soundPitch.midiNumber;
+              const alreadyPresent = note.notes.some(
+                (n) => n.pitch && n.pitch.midiNumber === soundMidi,
+              );
+              if (alreadyPresent) return currScore;
+
+              return currScore.replaceNote(
+                sel.partIndex,
+                sel.staffIndex,
+                sel.measureIndex,
+                sel.noteIndex,
+                note.withNotes([...note.notes, chordNote]),
+                vIdx,
+              );
+            }
+
+            // withPitch handles setting isRest=false
+            let newNote = accidental
+              ? note.withPitch(rawPitch).applyAccidental(accidental)
+              : note.withPitch(rawPitch);
+
+            // A rest takes the chosen duration, cut to what is left of the bar.
+            if (note.isRest) {
+              const measure =
+                currScore.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+              const ts = currScore.getTimeSignatureAt(sel.measureIndex);
+              const toolDuration = toolState.duration as Duration;
+
+              if (measure) {
+                const remaining =
+                  (ts.beats * 4) / ts.beatType - measure.getNoteOffset(vIdx, sel.noteIndex);
+                const requestedVal = calculateDurationValue(toolDuration, toolState.dotCount);
+
+                if (requestedVal > remaining + 0.001) {
+                  const parts = decomposeDuration(remaining);
+
+                  if (parts.length > 0) {
+                    newNote = newNote.withDuration(parts[0].duration, parts[0].dotCount);
+                  }
+                } else {
+                  newNote = newNote.withDuration(toolDuration, toolState.dotCount);
+                }
+              }
+            }
+
+            if (toolState.isInsertMode) {
+              return currScore.insertNote(
+                sel.partIndex,
+                sel.staffIndex,
+                sel.measureIndex,
+                sel.noteIndex,
+                newNote,
+                vIdx,
+                !layoutConfig.isFreeStyle,
+              );
+            } else {
+              return currScore.replaceNote(
+                sel.partIndex,
+                sel.staffIndex,
+                sel.measureIndex,
+                sel.noteIndex,
+                newNote,
+                vIdx,
+              );
+            }
+          },
+          false,
+          false,
+        );
+
+        if (!updatedScore) return;
+        let finalScore = updatedScore;
+
+        // Move the cursor on, keeping the note just typed as the target of arrows.
+        if (!addToChord && selection.length === 1) {
+          const next = nextEntrySlot(updatedScore, selection[0]);
+          finalScore = next.score;
+          setSelection([next.sel]);
+          lastEnteredRef.current = { entered: selection[0], cursor: next.sel };
+        }
+        onUpdateScore(finalScore);
+        trackNoteEntry('keyboard_shortcut', addToChord ? 'chord' : 'note');
+      } else if (special === 'duration-up') {
+        if (!isEditMode) return;
+        e.preventDefault();
+        trackEditorAction('duration-up', 'keyboard_shortcut');
+        // Duration up
+        let requestedDuration: Duration | undefined;
+        const updated = applyBulkUpdate((currScore, sel) => {
+          const note = getNoteFromScore(currScore, sel);
+          if (!note) return currScore;
+          const vIdx = sel.voiceIndex || 0;
+
+          const order = [
+            ...(advancedPalette
+              ? [
+                  Duration.TwoHundredFiftySixth,
+                  Duration.OneHundredTwentyEighth,
+                  Duration.SixtyFourth,
+                  Duration.ThirtySecond,
+                ]
+              : []),
+            Duration.Sixteenth,
+            Duration.Eighth,
+            Duration.Quarter,
+            Duration.Half,
+            Duration.Whole,
+            Duration.Breve,
+            ...(advancedPalette ? [Duration.Longa] : []),
+          ];
+          const idx = order.indexOf(note.duration);
+
+          if (idx < order.length - 1) {
+            const newDur = order[idx + 1];
+
+            if (sel === selection[0]) {
+              requestedDuration = newDur;
+              setToolState((prev) => ({ ...prev, duration: newDur as NoteDuration }));
+            }
+            return currScore.changeNoteDuration(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              newDur,
+              note.dotCount,
+              vIdx,
+              !!layoutConfig.isFreeStyle,
+            );
+          }
+          return currScore;
+        });
+        if (requestedDuration) reportIfDurationRefused(updated, { duration: requestedDuration });
+      } else if (special === 'duration-down') {
+        if (!isEditMode) return;
+        e.preventDefault();
+        trackEditorAction('duration-down', 'keyboard_shortcut');
+        // Duration down
+        let requestedDuration: Duration | undefined;
+        const updated = applyBulkUpdate((currScore, sel) => {
+          const note = getNoteFromScore(currScore, sel);
+          if (!note) return currScore;
+          const vIdx = sel.voiceIndex || 0;
+
+          const order = [
+            ...(advancedPalette
+              ? [
+                  Duration.TwoHundredFiftySixth,
+                  Duration.OneHundredTwentyEighth,
+                  Duration.SixtyFourth,
+                  Duration.ThirtySecond,
+                ]
+              : []),
+            Duration.Sixteenth,
+            Duration.Eighth,
+            Duration.Quarter,
+            Duration.Half,
+            Duration.Whole,
+            Duration.Breve,
+            ...(advancedPalette ? [Duration.Longa] : []),
+          ];
+          const idx = order.indexOf(note.duration);
+
+          if (idx > 0) {
+            const newDur = order[idx - 1];
+
+            if (sel === selection[0]) {
+              requestedDuration = newDur;
+              setToolState((prev) => ({ ...prev, duration: newDur as NoteDuration }));
+            }
+            return currScore.changeNoteDuration(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              newDur,
+              note.dotCount,
+              vIdx,
+              !!layoutConfig.isFreeStyle,
+            );
+          }
+          return currScore;
+        });
+        if (requestedDuration) reportIfDurationRefused(updated, { duration: requestedDuration });
+      } else if (isEditMode && action?.type === 'accidental') {
+        e.preventDefault();
+        trackEditorAction(`accidental:${action.value ?? 'none'}`, 'keyboard_shortcut');
+        handleAccidentalChange(action.value);
+      } else if (isEditMode && action?.type === 'articulation') {
+        e.preventDefault();
+        trackEditorAction(`articulation:${action.value}`, 'keyboard_shortcut');
+        handleArticulationChange(toolState.articulation === action.value ? null : action.value);
+      } else if (isEditMode && action?.type === 'ornament') {
+        e.preventDefault();
+        trackEditorAction(`ornament:${action.value}`, 'keyboard_shortcut');
+        handleOrnamentChange(toolState.ornament === action.value ? null : action.value);
+      } else if (isEditMode && action?.type === 'bowing') {
+        e.preventDefault();
+        trackEditorAction(`bowing:${action.value}`, 'keyboard_shortcut');
+        handleBowingChange(toolState.bowing === action.value ? null : action.value);
+      } else if (isEditMode && special === 'slur') {
+        e.preventDefault();
+        trackEditorAction('slur', 'keyboard_shortcut');
+        handleSlurChange(!toolState.isSlurred);
+      } else if (isEditMode && special === 'tie') {
+        e.preventDefault();
+        trackEditorAction('tie', 'keyboard_shortcut');
+        handleTieChange(!toolState.tie);
+      } else if (isEditMode && special === 'cross-staff-up') {
+        e.preventDefault();
+        trackEditorAction('cross_staff_up', 'keyboard_shortcut');
+        requirePremium('Cross-staff notation', () => handleCrossStaffMove('up'));
+      } else if (isEditMode && special === 'cross-staff-down') {
+        e.preventDefault();
+        trackEditorAction('cross_staff_down', 'keyboard_shortcut');
+        requirePremium('Cross-staff notation', () => handleCrossStaffMove('down'));
+      } else if (isEditMode && special === 'cross-staff-reset') {
+        e.preventDefault();
+        trackEditorAction('cross_staff_reset', 'keyboard_shortcut');
+        handleCrossStaffReset();
+      } else if (special === 'select-extend-left' || special === 'select-extend-right') {
+        if (!isEditMode || selection.length === 0) return;
+        e.preventDefault();
+
+        const extended = extendSelection(
+          score,
+          selection,
+          selectionAnchorRef.current,
+          special === 'select-extend-right',
+        );
+        if (!extended) return;
+        selectionAnchorRef.current = extended.anchor;
+        setIsFullMeasureSelection(false);
+        setSelection(extended.selection);
+        const edge =
+          extended.selection.length > 0 && sameNotePosition(extended.anchor, extended.selection[0])
+            ? extended.selection[extended.selection.length - 1]
+            : extended.selection[0];
+        if (edge) playSelectedNote(score, edge, audioPlayer);
+      } else if (special === 'navigate-up' || special === 'navigate-down') {
+        // Step between the voices of a measure and then between staves, so a
+        // grand staff or a divisi part is reachable without the mouse.
+        if (!isEditMode || selection.length !== 1) return;
+        e.preventDefault();
+
+        const sel = selection[0];
+        const delta = special === 'navigate-up' ? -1 : 1;
+        const measure =
+          score.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+        if (!measure) return;
+
+        const vIdx = sel.voiceIndex || 0;
+        const orderedVoices: { voiceIndex: number; voice: NoteSet[] }[] = [
+          ...(measure.ossiaVoices ?? []).map((voice, idx) => ({
+            voiceIndex: OSSIA_VOICE_OFFSET + idx,
+            voice,
+          })),
+          ...measure.voices.map((voice, idx) => ({
+            voiceIndex: idx,
+            voice,
+          })),
+          ...(measure.divisiVoices ?? []).map((voice, idx) => ({
+            voiceIndex: DIVISI_VOICE_OFFSET + idx,
+            voice,
+          })),
+        ].filter((entry) => entry.voice && entry.voice.length > 0);
+
+        const currentOrderIdx = orderedVoices.findIndex((entry) => entry.voiceIndex === vIdx);
+        const siblingEntry =
+          currentOrderIdx !== -1 ? orderedVoices[currentOrderIdx + delta] : undefined;
+
+        if (siblingEntry) {
+          const nextSel: NoteSelection = {
+            ...sel,
+            voiceIndex: siblingEntry.voiceIndex,
+            noteIndex: Math.min(sel.noteIndex, siblingEntry.voice.length - 1),
+            pitchIndex: undefined,
+          };
+          setSelection([nextSel]);
+          playSelectedNote(score, nextSel, audioPlayer);
+          if (siblingEntry.voiceIndex < OSSIA_VOICE_OFFSET) {
+            setActiveVoice(siblingEntry.voiceIndex);
+          }
+          return;
+        }
+
+        // No neighbouring voice, so cross to the next staff of this part and, past
+        // its edge, to the adjacent part.
+        let partIndex = sel.partIndex;
+        let staffIndex = sel.staffIndex + delta;
+
+        while (partIndex >= 0 && partIndex < score.parts.length) {
+          const staves = score.parts[partIndex].staves;
+
+          if (staffIndex >= 0 && staffIndex < staves.length) {
+            const target = staves[staffIndex].measures[sel.measureIndex];
+            const targetVoiceIndex =
+              delta < 0 && target?.divisiVoices && target.divisiVoices.length > 0
+                ? DIVISI_VOICE_OFFSET + target.divisiVoices.length - 1
+                : 0;
+            const targetVoice = target?.getVoice(targetVoiceIndex) || [];
+
+            if (targetVoice.length > 0) {
+              const nextSel: NoteSelection = {
+                ...sel,
+                partIndex,
+                staffIndex,
+                voiceIndex: targetVoiceIndex,
+                noteIndex: Math.min(sel.noteIndex, targetVoice.length - 1),
+                pitchIndex: undefined,
+              };
+              setSelection([nextSel]);
+              playSelectedNote(score, nextSel, audioPlayer);
+              setActiveVoice(0);
+            }
+            return;
+          }
+
+          partIndex += delta;
+          if (partIndex < 0 || partIndex >= score.parts.length) return;
+          const nextStaves = score.parts[partIndex].staves;
+          staffIndex = delta > 0 ? 0 : nextStaves.length - 1;
+        }
+      } else if (e.shiftKey && e.code === 'Digit3') {
+        if (!isEditMode || selection.length === 0) return;
+        e.preventDefault();
+        trackEditorAction('tuplet-3', 'keyboard_shortcut');
+
+        // Sort selection to determine order
+        const sortedSel = [...selection].sort((a, b) => {
+          if (a.partIndex !== b.partIndex) return a.partIndex - b.partIndex;
+          if (a.staffIndex !== b.staffIndex) return a.staffIndex - b.staffIndex;
+          if (a.measureIndex !== b.measureIndex) return a.measureIndex - b.measureIndex;
+          return a.noteIndex - b.noteIndex;
+        });
+
+        // Determine add/remove based on first note
+        const firstSel = sortedSel[0];
+        const firstNote = getNoteFromScore(score, firstSel);
+        const shouldRemove = !!firstNote?.tuplet;
+
+        applyBulkUpdate((currScore, sel) => {
+          // Find position in sorted selection
+          const idx = sortedSel.findIndex(
+            (s) =>
+              s.partIndex === sel.partIndex &&
+              s.staffIndex === sel.staffIndex &&
+              s.measureIndex === sel.measureIndex &&
+              s.noteIndex === sel.noteIndex &&
+              s.voiceIndex === sel.voiceIndex,
+          );
+
+          let type: 'start' | 'middle' | 'stop' = 'middle';
+          if (idx === 0) type = 'start';
+          if (idx === sortedSel.length - 1) type = 'stop';
+          if (sortedSel.length === 1) type = 'start';
+
+          const note = getNoteFromScore(currScore, sel);
+          if (!note) return currScore;
+          const vIdx = sel.voiceIndex || 0;
+
+          const newNote = shouldRemove
+            ? note.withTuplet(undefined)
+            : note.withTuplet({ actual: 3, normal: 2, type });
+
+          return currScore.replaceNote(
+            sel.partIndex,
+            sel.staffIndex,
+            sel.measureIndex,
+            sel.noteIndex,
+            newNote,
+            vIdx,
+            !layoutConfig.isFreeStyle,
+          );
+        });
+      } else if (special === 'play-pause') {
+        e.preventDefault();
+        trackEditorAction('play_pause', 'keyboard_shortcut');
+        if (isPlaying) {
+          onStop?.();
+        } else {
+          handlePlayInternal();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
     selection,
-    selectionAnchorRef,
-    setActiveVoice,
-    setGhostNote,
-    setIsFullMeasureSelection,
-    setIsGoToBarOpen,
-    setIsKeyDialogOpen,
-    setIsShortcutsDialogOpen,
-    setIsTimeDialogOpen,
-    setSelectedMarking,
-    setSelectedRoadmap,
-    setSelection,
-    setToolState,
-    singlePartIndex,
-    toggleEngraveMode,
+    score,
+    onUpdateScore,
+    isEditMode,
+    isPlaying,
+    onPlay,
+    onStop,
+    audioPlayer,
+    isFullMeasureSelection,
+    hasNotationSelection,
+    advancedPalette,
+    activeProfile,
     toolState,
+    deleteSelectedMarking,
+    isConductorStage,
     viewMode,
-  });
+    scrollToMeasure,
+    currentVisibleMeasure,
+    enterDrumPiece,
+  ]);
 
   const handleKeyboardNoteClick = (midi: number) => {
     const current = midiWorkingScoreRef.current ?? score;
@@ -7320,162 +8749,2830 @@ export function ScoreCanvas({
     setShowKeyboard((prev) => !prev);
   };
 
-  const { orientation, toolbarProps, stableToolbarProps } = useScoreToolbarProps({
-    scoreActions,
-    activeSourcePdfUrl,
-    activeViewId,
+  const orientation = useMemo(
+    () =>
+      isPhone || new URLSearchParams(window.location.search).get('palettePosition') === 'horizontal'
+        ? 'horizontal'
+        : 'vertical',
+    [isPhone],
+  );
+
+  // The note the guitar palette reflects: technique toggles show the state of what is
+  // selected, so they read as "this note is muted" rather than a mode you switch on.
+  const selectedTabNote =
+    effectiveActionSelection.length > 0
+      ? (() => {
+          const sel = effectiveActionSelection[0];
+          const noteSet = getNoteFromScore(score, sel);
+          if (!noteSet) return null;
+          const index = sel.pitchIndex ?? 0;
+          return noteSet.notes[index] ?? noteSet.notes[0] ?? null;
+        })()
+      : null;
+
+  // These four feed the toolbar and were rebuilt on every render — a fresh object or array
+  // each time, which is enough on its own to re-render the whole palette. They change only
+  // with the tool state or the selected measure's metadata.
+  const selectedMeasureMetadata =
+    selection.length > 0 ? score.measureMetadata[selection[0].measureIndex] : undefined;
+
+  const accidentalDisplay = useMemo(
+    () => ({
+      cautionary: toolState.isCautionaryAccidental,
+      parenthesized: toolState.isCautionaryAccidental,
+      bracketed: toolState.isBracketedAccidental,
+    }),
+    [toolState.isCautionaryAccidental, toolState.isBracketedAccidental],
+  );
+
+  const roadmapDirections = useMemo(
+    () => selectedMeasureMetadata?.roadmapDirections ?? EMPTY_STRING_LIST,
+    [selectedMeasureMetadata],
+  );
+
+  const currentVoltaNumbers = useMemo(
+    () => selectedMeasureMetadata?.volta?.numbers ?? EMPTY_NUMBER_LIST,
+    [selectedMeasureMetadata],
+  );
+
+  const currentRepeatTypes = useMemo(
+    () => (selectedMeasureMetadata?.repeats ?? []).map((r) => r.type),
+    [selectedMeasureMetadata],
+  );
+
+  const toolbarProps = {
+    onInsertBlock: (block: MusicBlock) => {
+      if (!onUpdateScore) return;
+      const insertionIndex = selection[0]?.measureIndex ?? score.getMeasureCount();
+      const measures = block.measures.map((data) => Measure.fromJSON(data));
+      onUpdateScore(score.insertBlocks(measures, insertionIndex));
+      trackNoteEntry('kids_block', 'note', Math.max(1, block.measures.length));
+      setSelection([]);
+    },
+    onShortcuts: () => setIsShortcutsDialogOpen(true),
+    isInsertMode: toolState.isInsertMode,
+    onToggleInsertMode: (isInsert: boolean) => {
+      setToolState((prev) => ({ ...prev, isInsertMode: isInsert }));
+      if (onToggleInsertMode) {
+        onToggleInsertMode(isInsert);
+      }
+    },
+    selectedDuration: toolState.duration,
+    onDurationChange: (d: Duration) => {
+      setToolState((prev) => ({ ...prev, duration: d as unknown as NoteDuration }));
+      if (selection.length > 0 && onUpdateScore) {
+        const updated = applyBulkUpdate((currScore, sel) => {
+          return currScore.changeNoteDuration(
+            sel.partIndex,
+            sel.staffIndex,
+            sel.measureIndex,
+            sel.noteIndex,
+            d,
+            0,
+            sel.voiceIndex || 0,
+            !!layoutConfig.isFreeStyle,
+          );
+        });
+        reportIfDurationRefused(updated, { duration: d });
+      }
+    },
+    isRestMode: toolState.isRest,
+    onRestModeChange: (r: boolean) => {
+      setToolState((prev) => ({ ...prev, isRest: r }));
+      if (selection.length > 0 && onUpdateScore) {
+        applyBulkUpdate((currScore, sel) => {
+          const cleanScore = r ? removeSlursForNote(currScore, sel) : currScore;
+          return updateNoteInScore(cleanScore, sel, (n) => n.withRest(r));
+        });
+      }
+    },
+    selectedAccidental: toolState.accidental,
+    onAccidentalChange: handleAccidentalChange,
+    accidentalDisplay: accidentalDisplay,
+    onAccidentalDisplayChange: handleAccidentalDisplayChange,
+    selectedArticulation: toolState.articulation,
+    onArticulationChange: handleArticulationChange,
+    selectedFermataShape: toolState.fermataShape ?? null,
+    onFermataShapeChange: handleFermataShapeChange,
+    selectedDynamic:
+      selectedMarking?.kind === 'dynamic' && selection.length === 0
+        ? (getNoteFromScore(score, selectedMarking.start)?.notes[0]?.dynamic ?? null)
+        : toolState.dynamic,
+    onDynamicChange: (val: string | null) => {
+      // With a dynamic mark selected, the button rewrites that mark (or takes it away).
+      if (selectedMarking?.kind === 'dynamic' && selection.length === 0 && onUpdateScore) {
+        const next = val
+          ? replaceDynamic(score, selectedMarking, val as Dynamic)
+          : deleteMarking(score, selectedMarking);
+        if (next) onUpdateScore(next);
+        return;
+      }
+      handleDynamicChange(val);
+    },
+    isTied: toolState.tie,
+    onTieChange: handleTieChange,
+    isSlurred: toolState.isSlurred,
+    onSlurChange: handleSlurChange,
+    isTieDashed:
+      effectiveActionSelection.length > 0 &&
+      (getNoteFromScore(score, effectiveActionSelection[0])?.notes.some((n) =>
+        (n.tieSpans ?? []).some((ts) => ts.lineType === 'dashed'),
+      ) ??
+        false),
+    onTieDashedChange: handleTieDashedChange,
+    isSlurDashed:
+      effectiveActionSelection.length > 0 &&
+      ((getNoteFromScore(score, effectiveActionSelection[0])?.slurs ?? []).some(
+        (s) => s.placement === 'start' && s.lineType === 'dashed',
+      ) ??
+        false),
+    onSlurDashedChange: handleSlurDashedChange,
+    isSlurSCurve:
+      effectiveActionSelection.length > 0 &&
+      ((getNoteFromScore(score, effectiveActionSelection[0])?.slurs ?? []).some(
+        (s) => s.placement === 'start' && s.sCurve,
+      ) ??
+        false),
+    onSlurSCurveChange: handleSlurSCurveChange,
+    dotCount: toolState.dotCount || 0,
+    onDottedChange: handleDottedChangeWithFeedback,
+    selectedOrnament: toolState.ornament,
+    onOrnamentChange: handleOrnamentChange,
+    selectedHairpin: toolState.hairpin,
+    onHairpinChange: handleHairpinChange,
+    selectedTextHairpin: toolState.textHairpin,
+    onTextHairpinChange: handleTextHairpinChange,
+    selectedGlissando: toolState.glissando,
+    onGlissandoChange: handleGlissandoChange,
+    selectedArpeggio: toolState.arpeggio,
+    onArpeggioChange: handleArpeggioChange,
+    selectedOttava: toolState.ottava,
+    onOttavaChange: handleOttavaChange,
+    selectedPedal: toolState.pedal,
+    selectedPedalPlacement: toolState.pedalPlacement,
+    onPedalChange: handlePedalChange,
+    selectedPedalStyle: toolState.pedalStyle,
+    onPedalStyleChange: handlePedalStyleChange,
+    onPedalEventChange: handlePedalEventChange,
     activeVoice,
-    assignment,
-    assignmentSettings,
-    audioPlayer,
-    canSave,
-    collapsePalette,
-    conductorEnabled,
-    currentHasMovement,
-    currentPage,
-    currentPageBreak,
-    currentSystemBreak,
-    currentVisibleMeasure,
-    effectiveActionSelection,
-    expressive,
-    fingerDraws,
-    handleAddLyrics,
-    handleApplyInfill,
-    handleChordify,
-    handleCopy,
-    handleCut,
-    handleDeleteSelection,
-    handleDottedChangeWithFeedback,
-    handleFilterSelection,
-    handleGenerateVocalGuide,
-    handleOpenMovementDialog,
-    handleOpenQuickEntry,
-    handlePaste,
-    handlePasteAtSpeed,
-    handleRemoveRange,
-    handleRepeatSelection,
-    handleSelectAll,
-    handleSelectSimilar,
-    handleStartChordEntry,
-    handleSwapClipboard,
-    handleToggleEditingPanel,
-    handleToggleFingerDraw,
-    handleToggleKeyboard,
-    handleToggleMovementsPanel,
-    handleTranscribe,
-    handleVoiceChange,
-    humTranscribe,
-    ignoreOctaves,
-    instrumentSettings,
-    isAdmin,
-    isAnnotationMode,
-    isConcertPitch,
-    isConductorStage,
-    isEditMode,
+    onVoiceChange: handleVoiceChange,
+    isGrace:
+      effectiveActionSelection.length > 0
+        ? Boolean(getNoteFromScore(score, effectiveActionSelection[0])?.isGrace)
+        : toolState.isGrace,
+    onGraceChange: (val: boolean) => {
+      setToolState((prev) => ({ ...prev, isGrace: val, isCue: val ? false : prev.isCue }));
+      if (effectiveActionSelection.length > 0) {
+        applyBulkUpdate((currScore, sel) => {
+          return updateNoteInScore(currScore, sel, (n) => {
+            const next = n.withGrace(val);
+            return val ? next.withCue(false) : next;
+          });
+        });
+      }
+    },
+    isGraceAfter:
+      effectiveActionSelection.length > 0
+        ? Boolean(
+            getNoteFromScore(score, effectiveActionSelection[0])?.notes[0]?.grace?.isAfterNote,
+          )
+        : false,
+    onGraceAfterChange: (val: boolean) => {
+      setToolState((prev) => ({ ...prev, isGrace: val ? true : prev.isGrace }));
+      if (effectiveActionSelection.length > 0) {
+        applyBulkUpdate((currScore, sel) => {
+          return updateNoteInScore(currScore, sel, (n) => {
+            const curGrace = n.notes[0]?.grace;
+            const nextGrace = val
+              ? { ...(curGrace ?? {}), isAfterNote: true, stealTimePrevious: 25 }
+              : curGrace
+                ? { ...curGrace, isAfterNote: undefined, stealTimePrevious: undefined }
+                : undefined;
+            return n.withGrace(val ? true : n.isGrace).withGraceDetails(nextGrace);
+          });
+        });
+      }
+    },
+    isCue:
+      effectiveActionSelection.length > 0
+        ? Boolean(getNoteFromScore(score, effectiveActionSelection[0])?.isCue)
+        : toolState.isCue,
+    onCueChange: (val: boolean) => {
+      setToolState((prev) => ({ ...prev, isCue: val, isGrace: val ? false : prev.isGrace }));
+      if (effectiveActionSelection.length > 0) {
+        applyBulkUpdate((currScore, sel) => {
+          return updateNoteInScore(currScore, sel, (n) => {
+            const next = n.withCue(val);
+            return val ? next.withGrace(false) : next;
+          });
+        });
+      }
+    },
+    isHammerOn: toolState.isHammerOn,
+    onHammerOnChange: handleHammerOnChange,
+    onLanguageChange: onLanguageChange,
+    isPullOff: toolState.isPullOff,
+    onPullOffChange: handlePullOffChange,
+    isPalmMute: toolState.isPalmMute,
+    onPalmMuteChange: handlePalmMuteChange,
+    isStringCircled: toolState.isStringCircled,
+    onIsStringCircledChange: handleIsStringCircledChange,
+    selectedNotehead: toolState.notehead,
+    onNoteheadChange: handleNoteheadChange,
+    selectedColor: toolState.color,
+    onColorChange: handleColorChange,
+    selectedBowing: toolState.bowing,
+    onBowingChange: handleBowingChange,
+    selectedFingering: toolState.fingering,
+    onFingeringChange: handleFingeringChange,
+    selectedFret: toolState.fret,
+    onFretChange: handleFretChange,
+    selectedString: toolState.string,
+    onStringChange: handleStringChange,
+    stringCount:
+      selection.length > 0 ? (getStaff(score, selection[0])?.getTuning().strings.length ?? 6) : 6,
+    selectedSlide: selectedTabNote?.slide ?? null,
+    onSlideChange: handleSlideChange,
+    isDeadNote: !!selectedTabNote?.deadNote,
+    onDeadNoteChange: handleDeadNoteChange,
+    noteheadDisplay: selectedTabNote?.noteheadDisplay,
+    onNoteheadDisplayChange: handleNoteheadDisplayChange,
+    onCrossStaffMove: handleCrossStaffMove,
+    onCrossStaffReset: handleCrossStaffReset,
+    ...(() => {
+      const firstSel = effectiveActionSelection[0];
+      const selPart = firstSel ? score.parts[firstSel.partIndex] : undefined;
+      const numStaves = selPart?.staves.length ?? 0;
+      const canCross = effectiveActionSelection.length > 0 && numStaves > 1;
+
+      let canCrossStaffUp = false;
+      let canCrossStaffDown = false;
+      let isCrossStaffedUp = false;
+      let isCrossStaffedDown = false;
+      let hasCrossStaff = false;
+
+      if (canCross) {
+        let upCount = 0;
+        let downCount = 0;
+        let crossedUpCount = 0;
+        let crossedDownCount = 0;
+        let crossCount = 0;
+        let validNoteCount = 0;
+
+        for (const sel of effectiveActionSelection) {
+          const note = getNoteFromScore(score, sel);
+          if (!note || note.isRest) continue;
+          validNoteCount++;
+
+          if (sel.staffIndex > 0) upCount++;
+          if (sel.staffIndex < numStaves - 1) downCount++;
+
+          if (note.crossStaff !== undefined) {
+            if (note.crossStaff === 'up') {
+              crossedUpCount++;
+              crossCount++;
+            } else if (note.crossStaff === 'down') {
+              crossedDownCount++;
+              crossCount++;
+            }
+          } else if (note.homeStaffIndex !== undefined) {
+            if (sel.staffIndex < note.homeStaffIndex) {
+              crossedUpCount++;
+              crossCount++;
+            } else if (sel.staffIndex > note.homeStaffIndex) {
+              crossedDownCount++;
+              crossCount++;
+            }
+          }
+        }
+
+        canCrossStaffUp = upCount > 0;
+        canCrossStaffDown = downCount > 0;
+        isCrossStaffedUp = validNoteCount > 0 && crossedUpCount === validNoteCount;
+        isCrossStaffedDown = validNoteCount > 0 && crossedDownCount === validNoteCount;
+        hasCrossStaff = crossCount > 0;
+      }
+
+      return {
+        canCrossStaff: canCross,
+        canCrossStaffUp,
+        canCrossStaffDown,
+        isCrossStaffedUp,
+        isCrossStaffedDown,
+        hasCrossStaff,
+      };
+    })(),
+    onAddTechniqueText: handleAddTechniqueText,
+    onTremoloSpanChange: handleTremoloSpanChange,
+    onLaissezVibrerChange: handleLaissezVibrerChange,
+    isLaissezVibrer: !!selectedTabNote?.laissezVibrer,
+    onStickingChange: handleStickingChange,
+    selectedSticking: selectedTabNote?.sticking ?? null,
+    /**
+     * Roman-numeral analysis, entered as free text so figures like `V7/V` and
+     * `ii\u00B06` are expressible — the vocabulary is too open to enumerate.
+     */
+    onAddRomanNumeral: () => {
+      if (selection.length === 0) return;
+      setTextDialogState({
+        open: true,
+        title: t.romanNumeralTitle,
+        label: t.romanNumeralLabel,
+        defaultValue: selectedTabNote?.romanNumeral ?? '',
+        onSave: (text) => applyNoteChange((n) => n.withRomanNumeral(text.trim() || undefined)),
+      });
+    },
+    /** Play count for the end repeat on the selected measure. */
+    onRepeatCountChange: () => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const sel = selection[0];
+      const repeats = score.measureMetadata[sel.measureIndex]?.repeats ?? [];
+      const end = repeats.find((r) => r.type === 'end');
+
+      if (!end) {
+        setHarmonizeFeedback({ message: t.repeatCountNeedsEnd, severity: 'warning' });
+        return;
+      }
+
+      // Cycles 2 → 3 → 4 → 2. Two is the default a bare ":||" already means, so
+      // the count only starts being drawn from three.
+      const next = (end.times ?? 2) >= 4 ? 2 : (end.times ?? 2) + 1;
+      onUpdateScore(
+        score.withMeasureMetadata(sel.measureIndex, {
+          repeats: repeats.map((r) => (r.type === 'end' ? { ...r, times: next } : r)),
+        }),
+      );
+    },
+    tremoloSpanBeams: selectedTabNote?.tremoloSpan?.beams ?? null,
+    canApplyTremoloSpan: selection.length === 2,
+    // The wavy line runs from one note to another, and handleTrillLineToggle
+    // bails below two — without this the button looked live and did nothing.
+    canApplyTrillLine: selection.length >= 2,
+    isLetRing: !!selectedTabNote?.letRing,
+    onLetRingChange: handleLetRingChange,
+    isTapping: !!selectedTabNote?.tapping,
+    onTappingChange: handleTappingChange,
+    selectedTremoloPicking: selectedTabNote?.tremoloPicking ?? null,
+    onTremoloPickingChange: handleTremoloPickingChange,
+    isRake: !!selectedTabNote?.rake,
+    onRakeChange: handleRakeChange,
+    selectedWhammyBar: selectedTabNote?.whammyBar ?? null,
+    onWhammyBarChange: (whammy: 'dive' | 'scoop' | 'dip' | null) => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      applyBulkUpdate((currScore, sel) => {
+        const ns = getNoteFromScore(currScore, sel);
+        if (!ns || ns.isRest) return currScore;
+        return currScore.replaceNote(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          sel.noteIndex,
+          ns.withNotes(ns.notes.map((n) => n.withWhammyBar(whammy || undefined))),
+          sel.voiceIndex || 0,
+        );
+      });
+    },
+    selectedStemDirection: toolState.stemDirection,
+    onStemDirectionChange: handleStemDirectionChange,
+    selectedHarmonic: toolState.harmonic,
+    onHarmonicChange: handleHarmonicChange,
+    ornamentAccidental: selectedTabNote?.ornamentDetails?.accidentalMarks?.[0]?.accidental ?? null,
+    onOrnamentAccidentalChange: handleOrnamentAccidentalChange,
+    hasTrillLine: selectedTabNote?.ornamentDetails?.wavyLine !== undefined,
+    onTrillLineToggle: handleTrillLineToggle,
+    // The Articulations palette offers the natural harmonic as a plain toggle,
+    // so the click-to-clear logic lives here rather than in the button.
+    onNaturalHarmonicToggle: () =>
+      handleHarmonicChange(
+        toolState.harmonic?.type === HarmonicType.Natural ? null : { type: HarmonicType.Natural },
+      ),
+    onAddArtificialHarmonic: (interval: '4th' | '5th') => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      applyBulkUpdate((currScore, sel) => {
+        const ns = getNoteFromScore(currScore, sel);
+        if (!ns || ns.isRest) return currScore;
+        return currScore.replaceNote(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          sel.noteIndex,
+          ns.withArtificialHarmonic(interval),
+          sel.voiceIndex || 0,
+        );
+      });
+    },
+    selectedBend: toolState.bend,
+    onBendChange: handleBendChange,
+    selectedVibrato: toolState.vibrato,
+    onVibratoChange: handleVibratoChange,
+    onPageSetup: onPageSetup,
+    onScoreLayout: onScoreLayout,
+    onToggleCoverPage: () => {
+      const nextHasCover = !score.hasCoverPage;
+      const newScore = score.withHasCoverPage(nextHasCover);
+      onUpdateScore?.(newScore);
+      if (nextHasCover) {
+        setCurrentPage(0);
+      }
+    },
+    hasCoverPage: score.hasCoverPage,
+    onDownloadMusicXML: onDownloadMusicXML,
+    onDownloadPDF: onDownloadPDF,
+    onDownloadMIDI: onDownloadMIDI,
+    onDownloadMP3: onDownloadMP3,
+    instrumentSettings: instrumentSettings,
+    onTogglePartVisibility: onTogglePartVisibility,
+    onSelectOnlyPart: onSelectOnlyPart,
+    layoutConfig: layoutConfig,
+    views: views,
+    activeViewId: activeViewId,
+    onSelectView: onSelectView,
+    onEditViews: onEditViews,
+    onSave: onSave,
+    onDuplicateScore: onDuplicateScore,
+    onTurnIn: onTurnIn,
+    isLocked: isLocked,
+    assignment: assignment,
+    canSave: canSave,
+    onScoreInfo: () => setIsScoreInfoDialogOpen(true),
+    // With music selected, transposing offers the selection first; otherwise it is the
+    // whole-score transposition the host has always owned.
+    onTranspose: () => {
+      if (isEditMode && selection.length > 0) setIsSelectionTransposeOpen(true);
+      else onTranspose();
+    },
+    onInstruments: onInstruments,
+    onOpenMixer: onOpenMixer,
+    onWaterfallInstruments: () => setIsWaterfallInstrumentsOpen(true),
+    onPlay: onPlay,
+    onPause: onPause,
+    onStop: onStop,
+    isPlaying: isPlaying,
+    isPaused: isPaused,
+    isMetronome: isMetronome,
+    onToggleMetronome: onToggleMetronome,
+    isSwing: !!score.swing,
+    isMidiActive: isMidiActive,
+    onMidiToggle: () => setIsMidiActive(!isMidiActive),
+    onToggleSwing: () => onUpdateScore?.(score.withSwing(!score.swing)),
+    showKeyboard: showKeyboard,
+    onToggleKeyboard: handleToggleKeyboard,
+    isFingerDraw: fingerDraws,
+    // On a tablet the switch floats over the score instead (DrawFab); phones keep it here.
+    onToggleFingerDraw: offerFingerDraw && isPhone ? handleToggleFingerDraw : undefined,
+    hasSourcePdf: !!activeSourcePdfUrl,
+    showSourcePdf: showSourcePdf,
+    onToggleShowSourcePdf: () => onSetShowSourcePdf?.(!showSourcePdf),
+    playbackSpeed: playbackSpeed,
+    onPlaybackSpeedChange: onPlaybackSpeedChange,
+    conductorEnabled: conductorEnabled,
+    onToggleConductor: () => setConductorEnabled((prev) => !prev),
+    isConductorStage: isConductorStage,
+    onToggleConductorStage: toggleConductorStage,
+    reverbLevel: reverbLevel,
+    onReverbLevelChange: onReverbLevelChange,
+    playbackEngine: playbackEngine,
+    onPlaybackEngineChange: onPlaybackEngineChange,
+    onOpenPedalSettings: () => setIsPedalSettingsOpen(true),
+    onOpenPageTurner: () => pageTurner.setIsOpen(true),
+    isPageTurnerActive: pageTurner.isActive,
+    isExpressive: expressive,
+    onToggleExpressive: () => onExpressiveChange?.(!expressive),
+    onUndo: onUndo,
+    onRedo: onRedo,
+    isEditMode: isEditMode,
+    onToggleEditMode: toggleEditMode,
+    isEngraveMode: isEngraveMode,
+    onToggleEngraveMode: toggleEngraveMode,
+    isConcertPitch: isConcertPitch,
+    onToggleConcertPitch: () => {
+      const next = !isConcertPitch;
+      setIsConcertPitch(next);
+      onUpdateScore?.(score.withIsConcertPitch(next));
+    },
+    isChordChart: layoutConfig.scoreType === 'chordChart',
+    onToggleChordChart: () =>
+      onUpdateScore?.(
+        score.withLayoutConfig({
+          ...score.layoutConfig,
+          scoreType: layoutConfig.scoreType === 'chordChart' ? 'classic' : 'chordChart',
+        }),
+      ),
+    isHumming: isHumming,
+    onToggleHumming: () =>
+      humTranscribe.status === 'idle'
+        ? humTranscribe.openDialog(selectedTranscribeStartMeasure)
+        : humTranscribe.closeDialog(),
+    onGenerateVocalGuide: handleGenerateVocalGuide,
+    onTranscribe: handleTranscribe,
+    isTranscribing: transcribe.status !== 'idle',
+    playbackTime: playbackTime,
+    totalDuration: totalDuration || audioPlayer?.getTotalDuration() || 0,
+    onSeek: (t: number) => audioPlayer?.seek(t),
+    trackedNotes: audioPlayer?.getTrackedNotes(),
+    onLearningModeToggle: async (enabled: boolean) => {
+      if (enabled) {
+        setShowKeyboard(true);
+        setIsPreparingLearningMode(true);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        if (audioPlayer) await audioPlayer.prepare(score, playbackSpeed);
+        setIsLearningMode(true);
+        setIsPreparingLearningMode(false);
+        setIsMidiActive(true);
+      } else {
+        setIsLearningMode(false);
+        setShowKeyboard(false);
+        setIsMidiActive(false);
+      }
+    },
+    waitMode: waitMode,
+    onWaitModeToggle: setWaitMode,
+    ignoreOctaves: ignoreOctaves,
+    onIgnoreOctavesToggle: setIgnoreOctaves,
+    onAddLyrics: handleAddLyrics,
+    onChordify: handleChordify,
+    onApplyInfill: handleApplyInfill,
+    onAddKeySignature: () => setIsKeyDialogOpen(true),
+    onAddTimeSignature: () => setIsTimeDialogOpen(true),
+    onAddClef: () => setIsClefDialogOpen(true),
+    isPickup:
+      selection.length > 0
+        ? score.measureMetadata[selection[0].measureIndex]?.isPickup || false
+        : score.measureMetadata[0]?.isPickup || false,
+    onPickupChange: (val: boolean) => {
+      if (!onUpdateScore) return;
+      const measureIndex = selection.length > 0 ? selection[0].measureIndex : 0;
+      onUpdateScore(score.withMeasureMetadata(measureIndex, { isPickup: val }));
+    },
+    onAddTempo: () => {
+      setTempoDialogTarget(
+        selection.length > 0 && selection[0].measureIndex > 0
+          ? selection[0].measureIndex
+          : 'global',
+      );
+      setIsTempoDialogOpen(true);
+    },
+    activeMetricModulation: ((): 'q=qd' | 'qd=q' | 'e=e' | 'h=q' | null => {
+      const mIdx = selection.length > 0 ? selection[0].measureIndex : 0;
+      const mod = score.measureMetadata[mIdx]?.tempo?.metricModulation;
+      if (!mod) return null;
+      if (
+        mod.fromDuration === Duration.Quarter &&
+        !mod.fromDots &&
+        mod.toDuration === Duration.Quarter &&
+        (mod.toDots ?? 0) === 1
+      ) {
+        return 'q=qd';
+      }
+      if (
+        mod.fromDuration === Duration.Quarter &&
+        (mod.fromDots ?? 0) === 1 &&
+        mod.toDuration === Duration.Quarter &&
+        !mod.toDots
+      ) {
+        return 'qd=q';
+      }
+      if (
+        mod.fromDuration === Duration.Eighth &&
+        !mod.fromDots &&
+        mod.toDuration === Duration.Eighth &&
+        !mod.toDots
+      ) {
+        return 'e=e';
+      }
+      if (
+        mod.fromDuration === Duration.Half &&
+        !mod.fromDots &&
+        mod.toDuration === Duration.Quarter &&
+        !mod.toDots
+      ) {
+        return 'h=q';
+      }
+      return null;
+    })(),
+    onMetricModulationChange: (preset: 'q=qd' | 'qd=q' | 'e=e' | 'h=q') => {
+      if (!onUpdateScore) return;
+      const mIdx = selection.length > 0 ? selection[0].measureIndex : 0;
+      const existingTempo = score.measureMetadata[mIdx]?.tempo;
+      const targetMod =
+        preset === 'q=qd'
+          ? {
+              fromDuration: Duration.Quarter,
+              toDuration: Duration.Quarter,
+              toDots: 1,
+            }
+          : preset === 'qd=q'
+            ? {
+                fromDuration: Duration.Quarter,
+                fromDots: 1,
+                toDuration: Duration.Quarter,
+              }
+            : preset === 'e=e'
+              ? {
+                  fromDuration: Duration.Eighth,
+                  toDuration: Duration.Eighth,
+                }
+              : {
+                  fromDuration: Duration.Half,
+                  toDuration: Duration.Quarter,
+                };
+      const curMod = existingTempo?.metricModulation;
+      const isSame =
+        curMod &&
+        curMod.fromDuration === targetMod.fromDuration &&
+        (curMod.fromDots ?? 0) === (targetMod.fromDots ?? 0) &&
+        curMod.toDuration === targetMod.toDuration &&
+        (curMod.toDots ?? 0) === (targetMod.toDots ?? 0);
+      const nextTempo = {
+        bpm: existingTempo?.bpm ?? score.bpm,
+        duration: existingTempo?.duration ?? score.tempoDuration ?? Duration.Quarter,
+        dotCount: existingTempo?.dotCount ?? score.tempoDotCount ?? 0,
+        text: existingTempo?.text ?? (mIdx === 0 ? score.tempoText || undefined : undefined),
+        gradual: existingTempo?.gradual,
+        metricModulation: isSame ? undefined : targetMod,
+      };
+      onUpdateScore(score.withMeasureMetadata(mIdx, { tempo: nextTempo }));
+    },
+    isSystemBreak: currentSystemBreak,
+    onSystemBreakChange: (val: boolean) => {
+      if (!onUpdateScore) return;
+      const measureIndex =
+        effectiveActionSelection.length > 0
+          ? effectiveActionSelection[0].measureIndex
+          : isEngraveMode
+            ? currentVisibleMeasure
+            : undefined;
+      if (measureIndex === undefined) return;
+
+      if (singlePartIndex !== undefined) {
+        onUpdateScore(
+          score.withPartLayoutOverride(singlePartIndex, measureIndex, { systemBreak: val }),
+        );
+      } else {
+        onUpdateScore(score.withMeasureMetadata(measureIndex, { systemBreak: val }));
+      }
+    },
+    isPageBreak: currentPageBreak,
+    onPageBreakChange: (val: boolean) => {
+      if (!onUpdateScore) return;
+      const measureIndex =
+        effectiveActionSelection.length > 0
+          ? effectiveActionSelection[0].measureIndex
+          : isEngraveMode
+            ? currentVisibleMeasure
+            : undefined;
+      if (measureIndex === undefined) return;
+
+      if (singlePartIndex !== undefined) {
+        onUpdateScore(
+          score.withPartLayoutOverride(singlePartIndex, measureIndex, { pageBreak: val }),
+        );
+      } else {
+        onUpdateScore(score.withMeasureMetadata(measureIndex, { pageBreak: val }));
+      }
+    },
+    hasMovement: currentHasMovement,
+    onAddMovement: () => handleOpenMovementDialog(),
+    onAddRehearsalMark: () => {
+      setTextDialogState({
+        open: true,
+        title: t.rehearsalMarkTitle,
+        label: t.rehearsalMarkLabel,
+        onSave: (text) => {
+          if (selection.length > 0 && onUpdateScore) {
+            const processedMeasures = new Set<number>();
+            applyBulkUpdate((currScore, sel) => {
+              if (processedMeasures.has(sel.measureIndex)) return currScore;
+              processedMeasures.add(sel.measureIndex);
+              return currScore.withMeasureMetadata(sel.measureIndex, { rehearsalMark: text });
+            }, true);
+          }
+        },
+      });
+    },
+    onAddSystemText: () => {
+      setTextDialogState({
+        open: true,
+        title: t.systemTextTitle,
+        label: t.systemTextLabel,
+        onSave: (text) => {
+          if (selection.length > 0 && onUpdateScore) {
+            const processedMeasures = new Set<number>();
+            applyBulkUpdate((currScore, sel) => {
+              if (processedMeasures.has(sel.measureIndex)) return currScore;
+              processedMeasures.add(sel.measureIndex);
+              return currScore.withMeasureMetadata(sel.measureIndex, { systemText: text });
+            }, true);
+          }
+        },
+      });
+    },
+    onAddSystemBlock: () => {
+      const currentMeasureIndex = selection.length > 0 ? selection[0].measureIndex : undefined;
+      const existingValue =
+        currentMeasureIndex !== undefined
+          ? score.measureMetadata[currentMeasureIndex]?.systemBlock
+          : undefined;
+
+      setTextDialogState({
+        open: true,
+        title: t.systemBlockTitle || 'System Block',
+        label: t.systemBlockLabel || 'Block text',
+        defaultValue: existingValue || '',
+        multiline: true,
+        subtitle:
+          t.systemBlockSubtitle || 'Shown as a boxed block spanning the whole system, above it.',
+        onSave: (text) => {
+          if (selection.length > 0 && onUpdateScore) {
+            const processedMeasures = new Set<number>();
+            applyBulkUpdate((currScore, sel) => {
+              if (processedMeasures.has(sel.measureIndex)) return currScore;
+              processedMeasures.add(sel.measureIndex);
+              return currScore.withMeasureMetadata(sel.measureIndex, {
+                systemBlock: text || undefined,
+              });
+            }, true);
+          }
+        },
+      });
+    },
+    /**
+     * Figured bass, entered as the stacked lines separated by spaces or commas:
+     * "6 4" or "#6". Splitting on entry keeps the model a list of figures rather
+     * than one string the renderer would have to re-parse every frame.
+     */
+    onAddFiguredBass: () => {
+      if (selection.length === 0) return;
+      const existing = selectedTabNote?.figuredBass?.join(' ') ?? '';
+
+      setTextDialogState({
+        open: true,
+        title: t.figuredBassTitle,
+        label: t.figuredBassLabel,
+        defaultValue: existing,
+        onSave: (text) => {
+          const figures = text
+            .split(/[\s,]+/)
+            .map((f) => f.trim())
+            .filter(Boolean);
+          applyNoteChange((n) => n.withFiguredBass(figures.length ? figures : undefined));
+        },
+      });
+    },
+    canAddBracketLine: selection.length >= 2,
+    /*
+     * A line runs between two notes, so it is written onto the first and last of the
+     * selection: the start carries everything about how it looks, the stop only closes it.
+     * The words are asked for first, through the same dialog every other text uses.
+     */
+    onAddBracketLine: (kind: 'bracket' | 'dashes') => {
+      if (selection.length < 2 || !onUpdateScore) return;
+
+      setTextDialogState({
+        open: true,
+        title: kind === 'bracket' ? t.lineBracket : t.lineDashes,
+        label: t.lineTextLabel,
+        onSave: (text) => {
+          const ordered = [...selection].sort((a, b) =>
+            a.measureIndex !== b.measureIndex
+              ? a.measureIndex - b.measureIndex
+              : a.noteIndex - b.noteIndex,
+          );
+          const first = ordered[0];
+          const last = ordered[ordered.length - 1];
+          const hooked = kind === 'bracket';
+
+          const start: BracketLine = {
+            placement: 'start',
+            text: text.trim() || undefined,
+            lineType: hooked ? 'solid' : 'dashed',
+            lineEnd: hooked ? 'down' : 'none',
+            placementSide: 'above',
+          };
+          const stop: BracketLine = {
+            placement: 'stop',
+            lineType: start.lineType,
+            lineEnd: start.lineEnd,
+            placementSide: 'above',
+          };
+
+          applyBulkUpdate((currScore, sel) => {
+            const isFirst = sel === first;
+            const isLast = sel === last;
+            if (!isFirst && !isLast) return currScore;
+
+            const note = getNoteFromScore(currScore, sel);
+            if (!note) return currScore;
+
+            return currScore.replaceNote(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              note.withBracketLine(isFirst ? start : stop),
+              sel.voiceIndex || 0,
+            );
+          }, true);
+        },
+      });
+    },
+    onAddHandBracket: (hand: 'LH' | 'RH') => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const ordered = [...selection].sort((a, b) =>
+        a.measureIndex !== b.measureIndex
+          ? a.measureIndex - b.measureIndex
+          : a.noteIndex - b.noteIndex,
+      );
+      const first = ordered[0];
+      const last = ordered[ordered.length - 1];
+      const isSingle = ordered.length === 1;
+      const start: BracketLine = {
+        placement: 'start',
+        text: hand === 'LH' ? 'L.H.' : 'R.H.',
+        lineType: 'solid',
+        lineEnd: 'down',
+        placementSide: hand === 'LH' ? 'below' : 'above',
+        ...(isSingle ? { closesOnItsNote: true } : {}),
+      };
+      const stop: BracketLine = {
+        placement: 'stop',
+        lineType: 'solid',
+        lineEnd: 'down',
+        placementSide: hand === 'LH' ? 'below' : 'above',
+      };
+      applyBulkUpdate((currScore, sel) => {
+        const isFirst = sel === first;
+        const isLast = sel === last;
+        if (!isFirst && !isLast) return currScore;
+        const note = getNoteFromScore(currScore, sel);
+        if (!note) return currScore;
+        return currScore.replaceNote(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          sel.noteIndex,
+          note.withBracketLine(isFirst ? start : stop),
+          sel.voiceIndex || 0,
+        );
+      }, true);
+    },
+    onAddSulString: (stringRoman: 'I' | 'II' | 'III' | 'IV') => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const ordered = [...selection].sort((a, b) =>
+        a.measureIndex !== b.measureIndex
+          ? a.measureIndex - b.measureIndex
+          : a.noteIndex - b.noteIndex,
+      );
+      const first = ordered[0];
+      const last = ordered[ordered.length - 1];
+      const isSingle = ordered.length === 1;
+      const start: BracketLine = {
+        placement: 'start',
+        text: `sul ${stringRoman}`,
+        lineType: 'dashed',
+        lineEnd: 'down',
+        placementSide: 'above',
+        ...(isSingle ? { closesOnItsNote: true } : {}),
+      };
+      const stop: BracketLine = {
+        placement: 'stop',
+        lineType: 'dashed',
+        lineEnd: 'down',
+        placementSide: 'above',
+      };
+      applyBulkUpdate((currScore, sel) => {
+        const isFirst = sel === first;
+        const isLast = sel === last;
+        if (!isFirst && !isLast) return currScore;
+        const note = getNoteFromScore(currScore, sel);
+        if (!note) return currScore;
+        return currScore.replaceNote(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          sel.noteIndex,
+          note.withBracketLine(isFirst ? start : stop),
+          sel.voiceIndex || 0,
+        );
+      }, true);
+    },
+    onAddStaffText: () => {
+      if (selection.length === 0) return;
+      openStaffTextDialog(sortSelection(selection)[0]);
+    },
+    /**
+     * Apply a measure-repeat sign to the selection.
+     *
+     * The sign says "play the previous N bars again", so it needs N bars before
+     * it to point at. When there aren't enough the sign is still applied — the
+     * user may be sketching, and may well add the bars afterwards — but a
+     * warning says what is wrong rather than letting it fail silently.
+     *
+     * The repeated notes are copied for real, which is what keeps playback and
+     * MusicXML export working with no special cases.
+     */
+    /** Toggle rhythm-slash display across every selected measure. */
+    onSlashNotationChange: () => {
+      if (selection.length === 0 || !onUpdateScore) return;
+
+      const sel = selection[0];
+      const current =
+        score.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex]
+          ?.slashNotation ?? false;
+
+      const processed = new Set<string>();
+      applyBulkUpdate((currScore, s2) => {
+        const key = `${s2.partIndex}-${s2.staffIndex}-${s2.measureIndex}`;
+        if (processed.has(key)) return currScore;
+        processed.add(key);
+
+        const measure =
+          currScore.parts[s2.partIndex]?.staves[s2.staffIndex]?.measures[s2.measureIndex];
+        if (!measure) return currScore;
+
+        return currScore.replaceMeasure(
+          s2.partIndex,
+          s2.staffIndex,
+          s2.measureIndex,
+          measure.withSlashNotation(!current),
+        );
+      }, true);
+    },
+    isSlashNotation:
+      selection.length > 0
+        ? (score.parts[selection[0].partIndex]?.staves[selection[0].staffIndex]?.measures[
+            selection[0].measureIndex
+          ]?.slashNotation ?? false)
+        : false,
+    /*
+     * Frees the bar from the meter. Applied to the bar rather than the note, so a selection
+     * anywhere in it is enough, and a bar is only touched once however many notes are picked.
+     */
+    onUnmeteredChange: () => {
+      if (selection.length === 0 || !onUpdateScore) return;
+
+      const sel = selection[0];
+      const current =
+        score.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex]?.unmetered ??
+        false;
+
+      const processed = new Set<string>();
+      applyBulkUpdate((currScore, s2) => {
+        const key = `${s2.partIndex}-${s2.staffIndex}-${s2.measureIndex}`;
+        if (processed.has(key)) return currScore;
+        processed.add(key);
+
+        const measure =
+          currScore.parts[s2.partIndex]?.staves[s2.staffIndex]?.measures[s2.measureIndex];
+        if (!measure) return currScore;
+
+        return currScore.replaceMeasure(
+          s2.partIndex,
+          s2.staffIndex,
+          s2.measureIndex,
+          measure.withUnmetered(!current || undefined),
+        );
+      }, true);
+    },
+    isUnmetered:
+      selection.length > 0
+        ? (score.parts[selection[0].partIndex]?.staves[selection[0].staffIndex]?.measures[
+            selection[0].measureIndex
+          ]?.unmetered ?? false)
+        : false,
+    /*
+     * `RUL-A1`: courtesy accidentals are a house style, so they are a score setting — two
+     * toggles, the second (octaves) implying the first (next bar).
+     */
+    courtesyAccidentalMode: layoutConfig.courtesyAccidentals ?? 'none',
+    onCourtesyAccidentalModeChange: (mode: CourtesyAccidentalMode) => {
+      if (!onUpdateScore) return;
+      onUpdateScore(score.withLayoutConfig({ ...layoutConfig, courtesyAccidentals: mode }));
+    },
+    /* `RUL-M1`: empty bars shown as multi-bar rests. A view of the bars, never an edit. */
+    isGroupingMultiRests: !!layoutConfig.groupMultiMeasureRests,
+    onGroupMultiRestsChange: (on: boolean) => {
+      if (!onUpdateScore) return;
+      onUpdateScore(score.withLayoutConfig({ ...layoutConfig, groupMultiMeasureRests: on }));
+    },
+    /*
+     * `RUL-B1`: only the first beam carries into the selected note. Any beamable note may
+     * carry it: most groups are beamed at layout time and so have no group id in the model to
+     * test for.
+     */
+    canBreakSecondaryBeam: (() => {
+      const ns =
+        effectiveActionSelection.length > 0
+          ? getNoteFromScore(score, effectiveActionSelection[0])
+          : undefined;
+      return !!ns && !ns.isRest && ns.isBeamable();
+    })(),
+    isSecondaryBeamBreak: (() => {
+      const ns =
+        effectiveActionSelection.length > 0
+          ? getNoteFromScore(score, effectiveActionSelection[0])
+          : undefined;
+      return !!ns?.secondaryBeamBreak;
+    })(),
+    onSecondaryBeamBreakChange: (on: boolean) => {
+      if (effectiveActionSelection.length === 0 || !onUpdateScore) return;
+      applyBulkUpdate((currScore, sel) => {
+        const ns = getNoteFromScore(currScore, sel);
+        if (!ns || ns.isRest) return currScore;
+        return currScore.replaceNote(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          sel.noteIndex,
+          ns.withSecondaryBeamBreak(on || undefined),
+          sel.voiceIndex || 0,
+        );
+      });
+    },
+    /*
+     * `RUL-N1`: rewrite the selected bars so every note shows the beat. Applied per bar, so a
+     * selection anywhere in a bar is enough and each bar is only rewritten once.
+     */
+    onRegroupRhythm: () => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      let changed = false;
+      const processed = new Set<string>();
+
+      applyBulkUpdate((currScore, s2) => {
+        const key = `${s2.partIndex}-${s2.staffIndex}-${s2.measureIndex}`;
+        if (processed.has(key)) return currScore;
+        processed.add(key);
+
+        const staff = currScore.parts[s2.partIndex]?.staves[s2.staffIndex];
+        const measure = staff?.measures[s2.measureIndex];
+        if (!staff || !measure) return currScore;
+
+        const regrouped = measure.regroupRhythm(
+          currScore.getTimeSignatureAt(s2.measureIndex, staff),
+        );
+        if (regrouped === measure) return currScore;
+        changed = true;
+        return currScore.replaceMeasure(s2.partIndex, s2.staffIndex, s2.measureIndex, regrouped);
+      }, true);
+
+      if (!changed) {
+        setHarmonizeFeedback({ message: t.regroupRhythmNothing, severity: 'info' });
+      }
+    },
+    /* `RUL-H1`: a hairpin to or from silence. Needs one of its ends in the selection. */
+    canHairpinNiente: selection.some((sel) => !!getNoteFromScore(score, sel)?.hairpin),
+    isHairpinNiente: selection.some((sel) => !!getNoteFromScore(score, sel)?.hairpin?.niente),
+    onHairpinNienteChange: (on: boolean) => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      applyBulkUpdate((currScore, sel) => {
+        const ns = getNoteFromScore(currScore, sel);
+        if (!ns?.hairpin) return currScore;
+        const { niente: _was, ...rest } = ns.hairpin;
+        return currScore.replaceNote(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          sel.noteIndex,
+          ns.withHairpin(on ? { ...rest, niente: true } : rest),
+          sel.voiceIndex || 0,
+        );
+      });
+    },
+    onMeasureRepeatChange: (bars: number) => {
+      if (selection.length === 0 || !onUpdateScore) return;
+
+      const sel = selection[0];
+      const startIndex = sel.measureIndex;
+
+      if (startIndex < bars) {
+        setHarmonizeFeedback({
+          // `{bars}` appears more than once in most of the translations, so a
+          // plain string replace would only substitute the first.
+          message: t.measureRepeatNeedsPrevious
+            .replace(/\{bars\}/g, String(bars))
+            .replace(/\{available\}/g, String(startIndex)),
+          severity: 'warning',
+        });
+      }
+
+      let newScore = score;
+      const part = score.parts[sel.partIndex];
+
+      part?.staves.forEach((staff, staffIndex) => {
+        const existing = staff.measures[startIndex];
+        if (!existing) return;
+
+        // Clicking the same count again clears the sign and leaves the copied
+        // notes in place, so nothing is silently destroyed.
+        if (existing.measureRepeatCount === bars) {
+          newScore = newScore.replaceMeasure(
+            sel.partIndex,
+            staffIndex,
+            startIndex,
+            existing.withMeasureRepeatCount(undefined),
+          );
+          return;
+        }
+
+        for (let offset = 0; offset < bars; offset++) {
+          const targetIndex = startIndex + offset;
+          const sourceIndex = targetIndex - bars;
+          const target = staff.measures[targetIndex];
+          if (!target) break;
+
+          const source = staff.measures[sourceIndex];
+          const withNotes = source ? target.withVoices(source.voices) : target;
+
+          newScore = newScore.replaceMeasure(
+            sel.partIndex,
+            staffIndex,
+            targetIndex,
+            // The sign itself belongs to the first bar of the group.
+            offset === 0 ? withNotes.withMeasureRepeatCount(bars) : withNotes,
+          );
+        }
+      });
+
+      onUpdateScore(newScore);
+    },
+    onAddRoadmapDirection: (text: string) => {
+      if (!onUpdateScore) return;
+      if (selection.length > 0) {
+        const processedMeasures = new Set<number>();
+        applyBulkUpdate((currScore, sel) => {
+          if (processedMeasures.has(sel.measureIndex)) return currScore;
+          processedMeasures.add(sel.measureIndex);
+
+          const existing = currScore.measureMetadata[sel.measureIndex]?.roadmapDirections || [];
+          const exists = existing.includes(text);
+          const next = exists ? existing.filter((d) => d !== text) : [...existing, text];
+          return currScore.withMeasureMetadata(sel.measureIndex, {
+            roadmapDirections: next,
+          });
+        }, true);
+      } else {
+        const existing = score.measureMetadata[0]?.roadmapDirections || [];
+        const exists = existing.includes(text);
+        const next = exists ? existing.filter((d) => d !== text) : [...existing, text];
+        onUpdateScore(
+          score.withMeasureMetadata(0, {
+            roadmapDirections: next,
+          }),
+        );
+      }
+    },
+    onCopy: handleCopy,
+    onCut: handleCut,
+    onPaste: handlePaste,
+    onDelete: handleDeleteSelection,
+    onRepeatSelection: handleRepeatSelection,
+    onSelectAll: handleSelectAll,
+    onSelectSimilar: handleSelectSimilar,
+    onFilterSelection: handleFilterSelection,
+    onRemoveRange: handleRemoveRange,
+    onGoToBar: () => setIsGoToBarOpen(true),
+    onPasteHalfDuration: () => handlePasteAtSpeed('half'),
+    onPasteDoubleDuration: () => handlePasteAtSpeed('double'),
+    onSwapWithClipboard: handleSwapClipboard,
+    onOpenUserGuide: () => setIsUserGuideOpen(true),
     isEditingPanelVisible,
-    isEngraveMode,
-    isFullMeasureSelection,
-    isHumming,
-    isLocked,
-    isMetronome,
-    isMidiActive,
+    onToggleEditingPanel: handleToggleEditingPanel,
     isMovementsPanelVisible,
-    isPaused,
-    isPhone,
-    isPlaying,
-    layout,
-    layoutConfig,
-    offerFingerDraw,
-    onDownloadMIDI,
-    onDownloadMP3,
-    onDownloadMusicXML,
-    onDownloadPDF,
-    onDuplicateScore,
-    onEditViews,
-    onExpressiveChange,
-    onInstruments,
-    onLanguageChange,
-    onOpenMixer,
-    onPageSetup,
-    onPause,
-    onPlay,
-    onPlaybackEngineChange,
-    onPlaybackSpeedChange,
-    onRedo,
-    onResetZoom,
-    onReverbLevelChange,
-    onSave,
-    onScoreLayout,
-    onSelectOnlyPart,
-    onSelectView,
-    onSetShowSourcePdf,
-    onStop,
-    onToggleInsertMode,
-    onToggleMetronome,
-    onTogglePartVisibility,
-    onTranspose,
-    onTurnIn,
-    onUndo,
-    onUpdateScore,
-    onViewModeChange,
-    onZoomChange,
+    onToggleMovementsPanel: handleToggleMovementsPanel,
+    onAddChordSymbol: () => {
+      if (selection.length > 0) handleStartChordEntry();
+    },
+    onAddLyricElision: () => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      applyBulkUpdate((currScore, sel) => {
+        return updateNoteInScore(currScore, sel, (ns) => {
+          const existing = ns.lyric ?? ns.allLyrics[0];
+
+          if (!existing || !existing.text) {
+            return ns.withLyric({ text: 'a‿e' });
+          }
+
+          const nextText = existing.text.includes('‿')
+            ? existing.text.replace(/‿/g, '')
+            : `${existing.text}‿`;
+          return ns.withLyric({ ...existing, text: nextText });
+        });
+      });
+    },
+    hasFretboardDiagram:
+      selection.length > 0
+        ? Boolean(getNoteFromScore(score, selection[0])?.fretboardDiagram)
+        : false,
+    onFretboardDiagramToggle: (enabled: boolean) => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      applyBulkUpdate((currScore, sel) => {
+        return updateNoteInScore(currScore, sel, (ns) =>
+          ns.withFretboardDiagram(enabled ? defaultFretboardDiagramForChord(ns.chord) : undefined),
+        );
+      });
+    },
+    onAddMeasureBefore: () => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const sel = selection[0];
+      const ts = score.getTimeSignatureAt(sel.measureIndex);
+      const emptyMeasure = new Measure([[]]).ensureIsValid(0, ts);
+      onUpdateScore(score.addMeasure(sel.measureIndex, emptyMeasure));
+    },
+    onAddMeasureAfter: () => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const sel = selection[0];
+      const ts = score.getTimeSignatureAt(sel.measureIndex);
+      const emptyMeasure = new Measure([[]]).ensureIsValid(0, ts);
+      onUpdateScore(score.addMeasure(sel.measureIndex + 1, emptyMeasure));
+    },
+    onRemoveMeasure: () => {
+      if (selection.length === 0 || !onUpdateScore) return;
+
+      const measureIndices = Array.from(new Set(selection.map((s) => s.measureIndex))).sort(
+        (a, b) => b - a,
+      );
+
+      let newScore = score;
+
+      for (const mIdx of measureIndices) {
+        newScore = newScore.deleteMeasure(mIdx);
+      }
+
+      onUpdateScore(newScore);
+      setSelection([]);
+    },
+    onIncreaseDuration: handleIncreaseDuration,
+    onDecreaseDuration: handleDecreaseDuration,
+    onAddRepeat: (type: 'start' | 'end') => {
+      if (selection.length > 0 && onUpdateScore) {
+        const processedMeasures = new Set<number>();
+        applyBulkUpdate((currScore, sel) => {
+          if (processedMeasures.has(sel.measureIndex)) return currScore;
+          processedMeasures.add(sel.measureIndex);
+
+          const currentRepeats = currScore.measureMetadata[sel.measureIndex]?.repeats || [];
+          const exists = currentRepeats.some((r) => r.type === type);
+          const newRepeats = exists
+            ? currentRepeats.filter((r) => r.type !== type)
+            : [...currentRepeats, { type }];
+          return currScore.withMeasureMetadata(sel.measureIndex, {
+            repeats: newRepeats,
+          });
+        }, true);
+      }
+    },
+    onSetBarlineStyle: (style: BarlineStyle) => {
+      if (selection.length === 0 || !onUpdateScore) return;
+
+      const measureIndices = Array.from(new Set(selection.map((s) => s.measureIndex)));
+
+      let newScore = score;
+
+      // A barline is drawn once across the whole system, so the style has to be
+      // set on every staff of every part at that measure index, not just the
+      // selected one, or the score and its exports disagree.
+      for (const measureIndex of measureIndices) {
+        score.parts.forEach((part, partIndex) => {
+          part.staves.forEach((staff, staffIndex) => {
+            const measure = staff.measures[measureIndex];
+            if (!measure) return;
+            newScore = newScore.replaceMeasure(
+              partIndex,
+              staffIndex,
+              measureIndex,
+              measure.withBarlineStyle(style),
+            );
+          });
+        });
+      }
+
+      onUpdateScore(newScore);
+    },
+    onAddVolta: (ending: number) => {
+      if (selection.length > 0 && onUpdateScore) {
+        const processedMeasures = new Set<number>();
+        applyBulkUpdate((currScore, sel) => {
+          if (processedMeasures.has(sel.measureIndex)) return currScore;
+          processedMeasures.add(sel.measureIndex);
+
+          const currentVolta = currScore.measureMetadata[sel.measureIndex]?.volta;
+          const hasEnding = currentVolta?.numbers.includes(ending);
+          let newNumbers = currentVolta?.numbers || [];
+
+          if (hasEnding) {
+            newNumbers = newNumbers.filter((n) => n !== ending);
+          } else {
+            newNumbers = [...newNumbers, ending].sort((a, b) => a - b);
+          }
+          return currScore.withMeasureMetadata(sel.measureIndex, {
+            volta: newNumbers.length > 0 ? { type: 'start', numbers: newNumbers } : undefined,
+          });
+        }, true);
+      }
+    },
+    onBeamingChange: (action: 'join' | 'break') => {
+      if (effectiveActionSelection.length > 0 && onUpdateScore) {
+        const newBeamGroup = action === 'join' ? Math.floor(Math.random() * 1000000) : -1;
+        applyBulkUpdate((currScore, sel) => {
+          const note = getNoteFromScore(currScore, sel);
+          if (!note) return currScore;
+          const vIdx = sel.voiceIndex || 0;
+
+          if (note.isBeamable() || action === 'break') {
+            return currScore.replaceNote(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              note.withBeamGroup(newBeamGroup),
+              vIdx,
+            );
+          }
+          return currScore;
+        });
+      }
+    },
+    /*
+     * The fan belongs to the beam group, not to one note of it, so it is written on every
+     * note that shares the group — the renderer reads it from whichever note opens the group,
+     * and the selection is rarely that one.
+     */
+    canBeamFan: (() => {
+      const note =
+        effectiveActionSelection.length > 0
+          ? getNoteFromScore(score, effectiveActionSelection[0])
+          : undefined;
+      return note?.beamGroup !== undefined;
+    })(),
+    selectedBeamFan: (() => {
+      const note =
+        effectiveActionSelection.length > 0
+          ? getNoteFromScore(score, effectiveActionSelection[0])
+          : undefined;
+      return note?.beamFan ?? null;
+    })(),
+    onBeamFanChange: (fan: BeamFan | null) => {
+      if (effectiveActionSelection.length === 0 || !onUpdateScore) return;
+
+      applyBulkUpdate((currScore, sel) => {
+        const note = getNoteFromScore(currScore, sel);
+        if (!note || note.beamGroup === undefined) return currScore;
+
+        const vIdx = sel.voiceIndex || 0;
+        const voice =
+          currScore.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[
+            sel.measureIndex
+          ]?.getVoice(vIdx);
+        if (!voice) return currScore;
+
+        let next = currScore;
+
+        voice.forEach((ns, noteIndex) => {
+          if (ns.beamGroup !== note.beamGroup) return;
+          next = next.replaceNote(
+            sel.partIndex,
+            sel.staffIndex,
+            sel.measureIndex,
+            noteIndex,
+            ns.withBeamFan(fan ?? undefined),
+            vIdx,
+          );
+        });
+
+        return next;
+      }, true);
+    },
+    isStemlet: (() => {
+      const note =
+        effectiveActionSelection.length > 0
+          ? getNoteFromScore(score, effectiveActionSelection[0])
+          : undefined;
+      return !!note?.stemlet;
+    })(),
+    onStemletChange: (stemlet: boolean) => {
+      if (effectiveActionSelection.length === 0 || !onUpdateScore) return;
+      applyBulkUpdate((currScore, sel) => {
+        const note = getNoteFromScore(currScore, sel);
+        if (!note) return currScore;
+        const vIdx = sel.voiceIndex || 0;
+        const replaced = currScore.replaceNote(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          sel.noteIndex,
+          note.withStemlet(stemlet),
+          vIdx,
+        );
+        const measure =
+          replaced.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+        if (!measure) return replaced;
+        const ts = measure.timeSignature ?? replaced.getTimeSignatureAt(sel.measureIndex);
+        return replaced.replaceMeasure(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          measure.autoBeam(ts),
+        );
+      }, true);
+    },
+    isFrenchBeam: (() => {
+      const note =
+        effectiveActionSelection.length > 0
+          ? getNoteFromScore(score, effectiveActionSelection[0])
+          : undefined;
+      return !!note?.frenchBeam;
+    })(),
+    onFrenchBeamChange: (frenchBeam: boolean) => {
+      if (effectiveActionSelection.length === 0 || !onUpdateScore) return;
+      applyBulkUpdate((currScore, sel) => {
+        const note = getNoteFromScore(currScore, sel);
+        if (!note || note.beamGroup === undefined) return currScore;
+        const vIdx = sel.voiceIndex || 0;
+        const voice =
+          currScore.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[
+            sel.measureIndex
+          ]?.getVoice(vIdx);
+        if (!voice) return currScore;
+        let next = currScore;
+        voice.forEach((ns, noteIndex) => {
+          if (ns.beamGroup !== note.beamGroup) return;
+          next = next.replaceNote(
+            sel.partIndex,
+            sel.staffIndex,
+            sel.measureIndex,
+            noteIndex,
+            ns.withFrenchBeam(frenchBeam),
+            vIdx,
+          );
+        });
+        return next;
+      }, true);
+    },
+    isNestedTuplet: (() => {
+      const note =
+        effectiveActionSelection.length > 0
+          ? getNoteFromScore(score, effectiveActionSelection[0])
+          : undefined;
+      return Boolean(note?.nestedTuplets && note.nestedTuplets.length > 0);
+    })(),
+    onNestedTupletChange: (enabled: boolean) => {
+      if (effectiveActionSelection.length === 0 || !onUpdateScore) return;
+      const sortedSel = [...effectiveActionSelection].sort((a, b) => {
+        if (a.partIndex !== b.partIndex) return a.partIndex - b.partIndex;
+        if (a.staffIndex !== b.staffIndex) return a.staffIndex - b.staffIndex;
+        return a.measureIndex - b.measureIndex || a.noteIndex - b.noteIndex;
+      });
+      applyBulkUpdate((currScore, sel) => {
+        const note = getNoteFromScore(currScore, sel);
+        if (!note) return currScore;
+        const vIdx = sel.voiceIndex || 0;
+
+        if (!enabled) {
+          return currScore.replaceNote(
+            sel.partIndex,
+            sel.staffIndex,
+            sel.measureIndex,
+            sel.noteIndex,
+            note.withNestedTuplets(undefined),
+            vIdx,
+          );
+        }
+
+        const idxInSel = sortedSel.findIndex(
+          (s) =>
+            s.partIndex === sel.partIndex &&
+            s.staffIndex === sel.staffIndex &&
+            s.measureIndex === sel.measureIndex &&
+            s.noteIndex === sel.noteIndex &&
+            (s.voiceIndex || 0) === vIdx,
+        );
+        const type: 'start' | 'stop' | 'middle' =
+          sortedSel.length <= 1
+            ? 'start'
+            : idxInSel === 0
+              ? 'start'
+              : idxInSel === sortedSel.length - 1
+                ? 'stop'
+                : 'middle';
+        return currScore.replaceNote(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          sel.noteIndex,
+          note.withNestedTuplets([
+            { actual: 3, normal: 2, type, number: 2, bracket: 'yes', showNumber: 'actual' },
+          ]),
+          vIdx,
+        );
+      }, true);
+    },
+    isCrossBarlineBeam: (() => {
+      const note =
+        effectiveActionSelection.length > 0
+          ? getNoteFromScore(score, effectiveActionSelection[0])
+          : undefined;
+      return Boolean(note?.crossBarlineBeam);
+    })(),
+    onCrossBarlineBeamChange: (enabled: boolean) => {
+      if (effectiveActionSelection.length === 0 || !onUpdateScore) return;
+      applyBulkUpdate((currScore, sel) => {
+        const note = getNoteFromScore(currScore, sel);
+        if (!note) return currScore;
+        const vIdx = sel.voiceIndex || 0;
+        return currScore.replaceNote(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          sel.noteIndex,
+          note.withCrossBarlineBeam(enabled ? 'start' : undefined),
+          vIdx,
+        );
+      }, true);
+    },
+    currentTuplet:
+      selection.length > 0
+        ? (() => {
+            const note = getNoteFromScore(score, selection[0]);
+            return note?.tuplet
+              ? {
+                  actual: note.tuplet.actual,
+                  normal: note.tuplet.normal,
+                  bracket: note.tuplet.bracket,
+                  showNumber: note.tuplet.showNumber,
+                }
+              : undefined;
+          })()
+        : undefined,
+    onOpenTupletDialog: () => setIsTupletDialogOpen(true),
+    onTupletStyleChange: (style: 'bracket' | 'number' | 'none') => {
+      // MusicXML states the bracket and the figure separately, so the three combinations worth
+      // one click are spelled out here rather than inferred at the call site.
+      const bracket: 'yes' | 'no' = style === 'bracket' ? 'yes' : 'no';
+      const showNumber: 'none' | 'actual' = style === 'none' ? 'none' : 'actual';
+
+      applyBulkUpdate((currScore, sel) => {
+        const voice = currScore.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[
+          sel.measureIndex
+        ]?.getVoice(sel.voiceIndex || 0);
+        if (!voice?.[sel.noteIndex]?.tuplet) return currScore;
+
+        // How a tuplet is shown belongs to the group, not to the note that happens to be
+        // selected — the renderer reads it from the note that opens the run. So the whole
+        // contiguous run is restyled, walked outward from the selection to its own start and
+        // stop.
+        let from = sel.noteIndex;
+
+        while (from > 0 && voice[from].tuplet?.type !== 'start' && voice[from - 1]?.tuplet) {
+          from--;
+        }
+
+        let to = sel.noteIndex;
+
+        while (
+          to < voice.length - 1 &&
+          voice[to].tuplet?.type !== 'stop' &&
+          voice[to + 1]?.tuplet
+        ) {
+          to++;
+        }
+
+        let next = currScore;
+
+        for (let i = from; i <= to; i++) {
+          next = updateNoteInScore(next, { ...sel, noteIndex: i }, (n) =>
+            n.tuplet ? n.withTuplet({ ...n.tuplet, bracket, showNumber }) : n,
+          );
+        }
+        return next;
+      }, true);
+    },
+    onTupletChange: (actual: number, normal: number) => {
+      if (selection.length > 0 && onUpdateScore) {
+        const sortedSel = [...selection].sort((a, b) => {
+          if (a.partIndex !== b.partIndex) return a.partIndex - b.partIndex;
+          if (a.staffIndex !== b.staffIndex) return a.staffIndex - b.staffIndex;
+          return a.measureIndex - b.measureIndex || a.noteIndex - b.noteIndex;
+        });
+        const someHaveTuplet = selection.some((sel) => {
+          const note = getNoteFromScore(score, sel);
+          return note?.tuplet !== undefined;
+        });
+
+        const getNextSmallerDuration = (dur: Duration): Duration => {
+          switch (dur) {
+            case Duration.Longa:
+              return Duration.Breve;
+            case Duration.Breve:
+              return Duration.Whole;
+            case Duration.Whole:
+              return Duration.Half;
+            case Duration.Half:
+              return Duration.Quarter;
+            case Duration.Quarter:
+              return Duration.Eighth;
+            case Duration.Eighth:
+              return Duration.Sixteenth;
+            case Duration.Sixteenth:
+              return Duration.ThirtySecond;
+            case Duration.ThirtySecond:
+              return Duration.SixtyFourth;
+            case Duration.SixtyFourth:
+              return Duration.OneHundredTwentyEighth;
+            case Duration.OneHundredTwentyEighth:
+              return Duration.TwoHundredFiftySixth;
+            default:
+              return dur;
+          }
+        };
+
+        const getNextLargerDuration = (dur: Duration): Duration => {
+          switch (dur) {
+            case Duration.TwoHundredFiftySixth:
+              return Duration.OneHundredTwentyEighth;
+            case Duration.OneHundredTwentyEighth:
+              return Duration.SixtyFourth;
+            case Duration.SixtyFourth:
+              return Duration.ThirtySecond;
+            case Duration.ThirtySecond:
+              return Duration.Sixteenth;
+            case Duration.Sixteenth:
+              return Duration.Eighth;
+            case Duration.Eighth:
+              return Duration.Quarter;
+            case Duration.Quarter:
+              return Duration.Half;
+            case Duration.Half:
+              return Duration.Whole;
+            case Duration.Whole:
+              return Duration.Breve;
+            case Duration.Breve:
+              return Duration.Longa;
+            default:
+              return dur;
+          }
+        };
+
+        if (someHaveTuplet) {
+          // Untoggle tuplet: remove tuplet from all notes in the selected tuplet groups
+          let newScore = score;
+          const processedMeasures = new Set<string>();
+
+          for (const sel of sortedSel) {
+            const measureKey = `${sel.partIndex}-${sel.staffIndex}-${sel.measureIndex}-${sel.voiceIndex || 0}`;
+            if (processedMeasures.has(measureKey)) continue;
+            processedMeasures.add(measureKey);
+
+            const part = newScore.parts[sel.partIndex];
+            const measure = part?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+            if (!measure) continue;
+
+            const voiceIndex = sel.voiceIndex || 0;
+            const voice = measure.getVoice(voiceIndex) || [];
+            const newVoice = [...voice];
+
+            const selNoteIndices = new Set(
+              sortedSel
+                .filter(
+                  (s) =>
+                    s.partIndex === sel.partIndex &&
+                    s.staffIndex === sel.staffIndex &&
+                    s.measureIndex === sel.measureIndex &&
+                    (s.voiceIndex || 0) === voiceIndex,
+                )
+                .map((s) => s.noteIndex),
+            );
+
+            let i = 0;
+
+            while (i < newVoice.length) {
+              if (newVoice[i]?.tuplet && selNoteIndices.has(i)) {
+                let start = i;
+
+                while (
+                  start > 0 &&
+                  newVoice[start - 1]?.tuplet &&
+                  newVoice[start]?.tuplet?.type !== 'start'
+                ) {
+                  start--;
+                }
+
+                let stop = i;
+
+                while (
+                  stop < newVoice.length - 1 &&
+                  newVoice[stop]?.tuplet?.type !== 'stop' &&
+                  newVoice[stop + 1]?.tuplet &&
+                  newVoice[stop + 1]?.tuplet?.type !== 'start'
+                ) {
+                  stop++;
+                }
+
+                const trailingNotes = newVoice.slice(start + 1, stop + 1);
+                const allTrailingAreRests =
+                  trailingNotes.length > 0 && trailingNotes.every((n) => n.isRest);
+
+                if (allTrailingAreRests) {
+                  const origDur = getNextLargerDuration(newVoice[start].duration as Duration);
+                  newVoice[start] = newVoice[start].withDuration(origDur, 0).withTuplet(undefined);
+                  newVoice.splice(start + 1, stop - start);
+                  i = start + 1;
+                } else {
+                  for (let j = start; j <= stop; j++) {
+                    newVoice[j] = newVoice[j].withTuplet(undefined);
+                  }
+                  i = stop + 1;
+                }
+              } else {
+                i++;
+              }
+            }
+
+            const newMeasure = measure.withVoice(voiceIndex, newVoice);
+            newScore = newScore.replaceMeasure(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              newMeasure,
+              !layoutConfig.isFreeStyle,
+            );
+          }
+
+          onUpdateScore(newScore);
+        } else if (selection.length === 1) {
+          const sel = selection[0];
+          const noteSet = getNoteFromScore(score, sel);
+          if (!noteSet) return;
+
+          const smallerDur = getNextSmallerDuration(noteSet.duration as Duration);
+
+          const partIndex = sel.partIndex;
+          const staffIndex = sel.staffIndex;
+          const measureIndex = sel.measureIndex;
+          const voiceIndex = sel.voiceIndex || 0;
+          const noteIndex = sel.noteIndex;
+
+          const part = score.parts[partIndex];
+          const measure = part?.staves[staffIndex]?.measures[measureIndex];
+          if (!measure) return;
+
+          const voice = measure.getVoice(voiceIndex) || [];
+          const newVoice = [...voice];
+
+          const newNotes: NoteSet[] = [];
+
+          const n1 = noteSet
+            .withDuration(smallerDur, 0)
+            .withTuplet({ actual, normal, type: 'start' });
+          newNotes.push(n1);
+
+          for (let i = 1; i < actual; i++) {
+            const isStop = i === actual - 1;
+            const restNoteSet = new NoteSet([new Note(smallerDur, undefined, true, 0)]).withTuplet({
+              actual,
+              normal,
+              type: isStop ? 'stop' : 'middle',
+            });
+            newNotes.push(restNoteSet);
+          }
+
+          newVoice.splice(noteIndex, 1, ...newNotes);
+
+          const newMeasure = measure.withVoice(voiceIndex, newVoice);
+          const updatedScore = score.replaceMeasure(
+            partIndex,
+            staffIndex,
+            measureIndex,
+            newMeasure,
+            !layoutConfig.isFreeStyle,
+          );
+          onUpdateScore(updatedScore);
+        } else {
+          applyBulkUpdate((currScore, sel) => {
+            const idx = sortedSel.findIndex(
+              (s) =>
+                s.partIndex === sel.partIndex &&
+                s.staffIndex === sel.staffIndex &&
+                s.measureIndex === sel.measureIndex &&
+                s.noteIndex === sel.noteIndex &&
+                s.voiceIndex === sel.voiceIndex,
+            );
+            let type: 'start' | 'middle' | 'stop' = 'middle';
+            if (idx === 0) type = 'start';
+            if (idx === sortedSel.length - 1) type = 'stop';
+            if (sortedSel.length === 1) type = 'start';
+            const note = getNoteFromScore(currScore, sel);
+            if (!note) return currScore;
+            const vIdx = sel.voiceIndex || 0;
+            const newNote = note.withTuplet({ actual, normal, type });
+            return currScore.replaceNote(
+              sel.partIndex,
+              sel.staffIndex,
+              sel.measureIndex,
+              sel.noteIndex,
+              newNote,
+              vIdx,
+            );
+          }, true);
+        }
+      }
+    },
+    userTier: userTier,
+    isAdmin: isAdmin,
+    hideToolbars: assignmentSettings?.hideToolbars,
+    assignmentWork: (isAnnotationMode ? 'review' : assignment ? 'student' : undefined) as
+      | 'student'
+      | 'review'
+      | undefined,
     onZoomIn,
     onZoomOut,
-    openStaffTextDialog,
-    pageTurner,
-    playbackEngine,
-    playbackSpeed,
-    playbackTime,
-    props,
-    reportIfDurationRefused,
-    reverbLevel,
-    score,
-    selectedMarking,
-    selectedTranscribeStartMeasure,
-    selection,
-    setConductorEnabled,
-    setCurrentPage,
-    setHarmonizeFeedback,
-    setIgnoreOctaves,
-    setIsClefDialogOpen,
-    setIsConcertPitch,
-    setIsGoToBarOpen,
-    setIsKeyDialogOpen,
-    setIsLearningMode,
-    setIsMidiActive,
-    setIsPedalSettingsOpen,
-    setIsPreparingLearningMode,
-    setIsScoreInfoDialogOpen,
-    setIsSelectionTransposeOpen,
-    setIsShortcutsDialogOpen,
-    setIsTempoDialogOpen,
-    setIsTimeDialogOpen,
-    setIsTupletDialogOpen,
-    setIsUserGuideOpen,
-    setIsWaterfallInstrumentsOpen,
-    setSelection,
-    setShowKeyboard,
-    setTempoDialogTarget,
-    setTextDialogState,
-    setToolState,
-    setWaitMode,
-    showKeyboard,
-    showSourcePdf,
-    singlePartIndex,
-    subscribePlaybackTime,
-    toggleConductorStage,
-    toggleEditMode,
-    toggleEngraveMode,
-    toolState,
-    totalDuration,
-    transcribe,
-    tupletChangeRef,
-    userTier,
-    viewMode,
-    views,
-    waitMode,
     zoomLevel,
-  });
+    onZoomChange,
+    onResetZoom,
+    collapsePalette: collapsePalette,
+    viewMode: viewMode,
+    onViewModeChange: onViewModeChange,
+    isMultiMeasureRest:
+      selection.length > 0
+        ? (() => {
+            const sel = selection[0];
+            return (
+              score.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex]
+                ?.multiMeasureRestCount !== undefined
+            );
+          })()
+        : false,
+    // Measure-level state for the Measures palette. All of these drive toggle
+    // buttons, so without them the buttons act on the score but never show
+    // whether they are on — the roadmap words in particular toggle on click.
+    roadmapDirections: roadmapDirections,
+    currentMeasureRepeat:
+      selection.length > 0
+        ? score.parts[selection[0].partIndex]?.staves[selection[0].staffIndex]?.measures[
+            selection[0].measureIndex
+          ]?.measureRepeatCount
+        : undefined,
+    currentBarlineStyle:
+      selection.length > 0
+        ? (() => {
+            const sel = selection[0];
+            return score.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex]
+              ?.barlineStyle;
+          })()
+        : undefined,
+    hasBarlineFermata:
+      selection.length > 0
+        ? Boolean(score.measureMetadata[selection[0].measureIndex]?.barlineFermata)
+        : false,
+    onBarlineFermataChange: (enabled: boolean) => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const processed = new Set<number>();
+      applyBulkUpdate((currScore, sel) => {
+        if (processed.has(sel.measureIndex)) return currScore;
+        processed.add(sel.measureIndex);
+        return currScore.withMeasureMetadata(sel.measureIndex, {
+          barlineFermata: enabled ? { placement: 'above' } : undefined,
+        });
+      }, true);
+    },
+    hasOssia:
+      selection.length > 0
+        ? (() => {
+            const sel = selection[0];
+            const m =
+              score.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+            return Boolean(m?.ossiaVoices && m.ossiaVoices.length > 0);
+          })()
+        : false,
+    onOssiaToggle: (enabled: boolean) => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const processed = new Set<string>();
+      applyBulkUpdate((currScore, sel) => {
+        const key = `${sel.partIndex}:${sel.staffIndex}:${sel.measureIndex}`;
+        if (processed.has(key)) return currScore;
+        processed.add(key);
+        const m =
+          currScore.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+        if (!m) return currScore;
+        const nextOssia = enabled
+          ? [m.voices[0].map((ns) => NoteSet.fromJSON(ns.toJSON()))]
+          : undefined;
+        return currScore.replaceMeasure(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          m.withOssia(nextOssia),
+        );
+      }, true);
+    },
+    hasDivisi:
+      selection.length > 0
+        ? (() => {
+            const sel = selection[0];
+            const m =
+              score.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+            return Boolean(m?.divisiVoices && m.divisiVoices.length > 0);
+          })()
+        : false,
+    onDivisiToggle: (enabled: boolean) => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const processed = new Set<string>();
+      applyBulkUpdate((currScore, sel) => {
+        const key = `${sel.partIndex}:${sel.staffIndex}:${sel.measureIndex}`;
+        if (processed.has(key)) return currScore;
+        processed.add(key);
+        const m =
+          currScore.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+        if (!m) return currScore;
+        const sourceVoices = m.voices.length > 1 ? m.voices.slice(1) : [m.voices[0]];
+        const nextDivisi = enabled
+          ? sourceVoices.map((v) => v.map((ns) => NoteSet.fromJSON(ns.toJSON())))
+          : undefined;
+        return currScore.replaceMeasure(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          m.withDivisi(nextDivisi),
+        );
+      }, true);
+    },
+    hasPolymeter:
+      selection.length > 0
+        ? (() => {
+            const sel = selection[0];
+            const m =
+              score.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+            if (!m) return false;
+            if (m.polymeterBarlines && m.polymeterBarlines.length > 0) return true;
+            return m.timeSignature !== undefined;
+          })()
+        : false,
+    onPolymeterToggle: () => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const sel = selection[0];
+      const staff = score.parts[sel.partIndex]?.staves[sel.staffIndex];
+      const m = staff?.measures[sel.measureIndex];
+      if (!m) return;
+      const onset = m.getNoteOffset(sel.voiceIndex || 0, sel.noteIndex);
+      const sysTS = score.getTimeSignatureAt(sel.measureIndex, staff);
+      const barDur = m.getExpectedDuration(sysTS);
+      const targetOffset = onset > 1e-4 && onset < barDur - 1e-4 ? onset : barDur / 2;
+      const existing = m.polymeterBarlines ?? [];
+      const hasAtOffset = existing.some((b) => Math.abs(b - targetOffset) < 1e-3);
+      const nextBars = hasAtOffset
+        ? existing.filter((b) => Math.abs(b - targetOffset) >= 1e-3)
+        : [...existing, targetOffset].sort((a, b) => a - b);
+      onUpdateScore(
+        score.replaceMeasure(
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          m.withPolymeterBarlines(nextBars),
+        ),
+      );
+    },
+    hasCueNotes:
+      selection.length > 0
+        ? (() => {
+            const sel = selection[0];
+            const m =
+              score.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+            return measureHasCueVoice(m);
+          })()
+        : false,
+    onCueNotesToggle: (enabled: boolean) => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const processed = new Set<string>();
+      applyBulkUpdate((currScore, sel) => {
+        const key = `${sel.partIndex}:${sel.staffIndex}:${sel.measureIndex}`;
+        if (processed.has(key)) return currScore;
+        processed.add(key);
+        return toggleMeasureCueNotes(
+          currScore,
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          enabled,
+        );
+      }, true);
+    },
+    isCondensed:
+      selection.length > 0
+        ? (() => {
+            const sel = selection[0];
+            const m =
+              score.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+            return measureIsCondensed(m);
+          })()
+        : false,
+    onCondenseToggle: (enabled: boolean) => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const processed = new Set<string>();
+      applyBulkUpdate((currScore, sel) => {
+        const key = `${sel.partIndex}:${sel.staffIndex}:${sel.measureIndex}`;
+        if (processed.has(key)) return currScore;
+        processed.add(key);
+        return toggleMeasureCondensing(
+          currScore,
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          enabled,
+        );
+      }, true);
+    },
+    hasHarpPedals:
+      selection.length > 0
+        ? (() => {
+            const sel = selection[0];
+            const m =
+              score.parts[sel.partIndex]?.staves[sel.staffIndex]?.measures[sel.measureIndex];
+            return Boolean(m?.harpPedals && m.harpPedals.length === 7);
+          })()
+        : false,
+    onHarpPedalsToggle: (enabled: boolean) => {
+      if (selection.length === 0 || !onUpdateScore) return;
+      const processed = new Set<string>();
+      applyBulkUpdate((currScore, sel) => {
+        const key = `${sel.partIndex}:${sel.staffIndex}:${sel.measureIndex}`;
+        if (processed.has(key)) return currScore;
+        processed.add(key);
+        return toggleMeasureHarpPedals(
+          currScore,
+          sel.partIndex,
+          sel.staffIndex,
+          sel.measureIndex,
+          enabled,
+        );
+      }, true);
+    },
+    hasSmartPageTurns: !!layoutConfig.optimizePageTurns,
+    onSmartPageTurnsToggle: (enabled: boolean) => {
+      if (!onUpdateScore) return;
+      onUpdateScore(score.withLayoutConfig({ ...layoutConfig, optimizePageTurns: enabled }));
+    },
+    hasWingedRepeats: !!layoutConfig.wingedRepeats,
+    onWingedRepeatsChange: (enabled: boolean) => {
+      if (!onUpdateScore) return;
+      onUpdateScore(score.withLayoutConfig({ ...layoutConfig, wingedRepeats: enabled }));
+    },
+    hasMensurstrich: !!layoutConfig.mensurstrich,
+    onMensurstrichChange: (enabled: boolean) => {
+      if (!onUpdateScore) return;
+      onUpdateScore(score.withLayoutConfig({ ...layoutConfig, mensurstrich: enabled }));
+    },
+    hasAmbitus: !!layoutConfig.showAmbitus,
+    onAmbitusToggle: (enabled: boolean) => {
+      if (!onUpdateScore) return;
+      onUpdateScore(score.withLayoutConfig({ ...layoutConfig, showAmbitus: enabled }));
+    },
+    hasRangeWarnings: !!layoutConfig.showRangeWarnings,
+    onRangeWarningsToggle: (enabled: boolean) => {
+      if (!onUpdateScore) return;
+      onUpdateScore(score.withLayoutConfig({ ...layoutConfig, showRangeWarnings: enabled }));
+    },
+    onRunNotationDoctor: () => {
+      if (!onUpdateScore) return;
+      const result = runNotationDoctor(score);
+      onUpdateScore(result.score);
+    },
+    onOpenQuickEntry: () => {
+      handleOpenQuickEntry('auto');
+    },
+    hasAlternatingTimeSignature: (() => {
+      const mIdx = selection.length > 0 ? selection[0].measureIndex : 0;
+      return Boolean(score.getTimeSignatureAt(mIdx)?.alternating);
+    })(),
+    onAlternatingTimeSignatureToggle: (enabled: boolean) => {
+      if (!onUpdateScore) return;
+      const mIdx = selection.length > 0 ? selection[0].measureIndex : 0;
+      const currentTs = score.getTimeSignatureAt(mIdx);
+      const altBeats = currentTs.beats === 3 ? 2 : 3;
+      const nextTs = enabled
+        ? { ...currentTs, alternating: { beats: altBeats, beatType: currentTs.beatType } }
+        : (() => {
+            const { alternating: _alt, ...rest } = currentTs;
+            return rest;
+          })();
+      onUpdateScore(score.withMeasureMetadata(mIdx, { timeSignature: nextTs }));
+    },
+    // ── Engrave Mode Callbacks ──────────────────────────────────────────────────────────
+    isSystemLocked: (() => {
+      const mIdx = selection.length > 0 ? selection[0].measureIndex : currentVisibleMeasure;
+      return Boolean(score.measureMetadata[mIdx]?.keepWithNext);
+    })(),
+    onLockSystem: () => {
+      if (!onUpdateScore || !layout) return;
+      const targetMeasure =
+        selection.length > 0 ? selection[0].measureIndex : currentVisibleMeasure;
+
+      for (const page of layout.pages) {
+        for (const sys of page.systemLayouts) {
+          const measures = sys.staffLayouts[0]?.measureLayouts ?? [];
+
+          if (measures.some((m) => m.measureIndex === targetMeasure)) {
+            const firstM = measures[0]?.measureIndex;
+            const lastM = measures[measures.length - 1]?.measureIndex;
+
+            if (firstM !== undefined && lastM !== undefined) {
+              onUpdateScore(score.makeIntoSystem(firstM, lastM));
+            }
+            return;
+          }
+        }
+      }
+    },
+    onLockPage: () => {
+      if (!onUpdateScore || !layout) return;
+      const page = layout.pages[currentPage];
+      if (!page) return;
+      let nextScore = score;
+
+      for (const sys of page.systemLayouts) {
+        const measures = sys.staffLayouts[0]?.measureLayouts ?? [];
+        const firstM = measures[0]?.measureIndex;
+        const lastM = measures[measures.length - 1]?.measureIndex;
+
+        if (firstM !== undefined && lastM !== undefined) {
+          nextScore = nextScore.makeIntoSystem(firstM, lastM);
+        }
+      }
+
+      const lastSys = page.systemLayouts[page.systemLayouts.length - 1];
+      const lastMeasures = lastSys?.staffLayouts[0]?.measureLayouts ?? [];
+      const pageEndM = lastMeasures[lastMeasures.length - 1]?.measureIndex;
+
+      if (pageEndM !== undefined) {
+        nextScore = nextScore.withMeasureMetadata(pageEndM, { pageBreak: true });
+      }
+      onUpdateScore(nextScore);
+    },
+    onUnlockFormat: () => {
+      if (!onUpdateScore) return;
+      if (selection.length > 0) {
+        const indices = selection.map((s) => s.measureIndex);
+        const minM = Math.min(...indices);
+        const maxM = Math.max(...indices);
+
+        if (minM !== maxM) {
+          onUpdateScore(score.unlockSystemRange(minM, maxM));
+          return;
+        }
+      }
+
+      const targetMeasure =
+        selection.length > 0 ? selection[0].measureIndex : currentVisibleMeasure;
+
+      for (const page of layout?.pages ?? []) {
+        for (const sys of page.systemLayouts) {
+          const measures = sys.staffLayouts[0]?.measureLayouts ?? [];
+
+          if (measures.some((m) => m.measureIndex === targetMeasure)) {
+            const firstM = measures[0]?.measureIndex ?? targetMeasure;
+            const lastM = measures[measures.length - 1]?.measureIndex ?? targetMeasure;
+            onUpdateScore(score.unlockSystemRange(firstM, lastM));
+            return;
+          }
+        }
+      }
+      onUpdateScore(score.unlockSystemRange(0, Math.max(0, score.getMeasureCount() - 1)));
+    },
+    onMakeIntoSystem: () => {
+      if (!onUpdateScore) return;
+      if (selection.length > 0) {
+        const indices = Array.from(new Set(selection.map((s) => s.measureIndex))).sort(
+          (a, b) => a - b,
+        );
+
+        if (indices.length >= 2) {
+          onUpdateScore(score.makeIntoSystem(indices[0], indices[indices.length - 1]));
+          return;
+        }
+      }
+
+      // Single bar or no selection: lock the current system
+      const targetMeasure =
+        selection.length > 0 ? selection[0].measureIndex : currentVisibleMeasure;
+
+      for (const page of layout?.pages ?? []) {
+        for (const sys of page.systemLayouts) {
+          const measures = sys.staffLayouts[0]?.measureLayouts ?? [];
+
+          if (measures.some((m) => m.measureIndex === targetMeasure)) {
+            const firstM = measures[0]?.measureIndex;
+            const lastM = measures[measures.length - 1]?.measureIndex;
+
+            if (firstM !== undefined && lastM !== undefined) {
+              onUpdateScore(score.makeIntoSystem(firstM, lastM));
+            }
+            return;
+          }
+        }
+      }
+    },
+    onMoveBarToPrevSystem: () => {
+      if (!onUpdateScore || !layout) return;
+      const targetMeasure =
+        selection.length > 0 ? selection[0].measureIndex : currentVisibleMeasure;
+      const allSystems = layout.pages.flatMap((p) => p.systemLayouts);
+      const sysIdx = allSystems.findIndex((sys) =>
+        (sys.staffLayouts[0]?.measureLayouts ?? []).some((m) => m.measureIndex === targetMeasure),
+      );
+      if (sysIdx <= 0) return;
+      const prevMeasures = allSystems[sysIdx - 1].staffLayouts[0]?.measureLayouts ?? [];
+      const curMeasures = allSystems[sysIdx].staffLayouts[0]?.measureLayouts ?? [];
+      const prevStart = prevMeasures[0]?.measureIndex;
+      const curStart = curMeasures[0]?.measureIndex;
+      if (prevStart === undefined || curStart === undefined) return;
+      onUpdateScore(score.makeIntoSystem(prevStart, curStart));
+    },
+    onMoveBarToNextSystem: () => {
+      if (!onUpdateScore || !layout) return;
+      const targetMeasure =
+        selection.length > 0 ? selection[0].measureIndex : currentVisibleMeasure;
+      const allSystems = layout.pages.flatMap((p) => p.systemLayouts);
+      const sysIdx = allSystems.findIndex((sys) =>
+        (sys.staffLayouts[0]?.measureLayouts ?? []).some((m) => m.measureIndex === targetMeasure),
+      );
+      if (sysIdx < 0) return;
+      const curMeasures = allSystems[sysIdx].staffLayouts[0]?.measureLayouts ?? [];
+      if (curMeasures.length <= 1) return;
+      const curStart = curMeasures[0].measureIndex;
+      const newEnd = curMeasures[curMeasures.length - 2].measureIndex;
+      const pushedMeasure = curMeasures[curMeasures.length - 1].measureIndex;
+      let nextScore = score.makeIntoSystem(curStart, newEnd);
+      nextScore = nextScore.withMeasureMetadata(pushedMeasure, {
+        keepWithNext: undefined,
+        systemBreak: false,
+      });
+      onUpdateScore(nextScore);
+    },
+    onTightenSpacing: () => {
+      if (!onUpdateScore) return;
+      const targetMeasures =
+        selection.length > 0
+          ? Array.from(new Set(selection.map((s) => s.measureIndex)))
+          : (() => {
+              for (const page of layout?.pages ?? []) {
+                for (const sys of page.systemLayouts) {
+                  const mList = sys.staffLayouts[0]?.measureLayouts ?? [];
+
+                  if (mList.some((m) => m.measureIndex === currentVisibleMeasure)) {
+                    return mList.map((m) => m.measureIndex);
+                  }
+                }
+              }
+              return [currentVisibleMeasure];
+            })();
+      let nextScore = score;
+
+      for (const mIdx of targetMeasures) {
+        score.parts.forEach((part, pIdx) => {
+          part.staves.forEach((staff, sIdx) => {
+            const m = staff.measures[mIdx];
+            if (!m) return;
+            const prevScale = m.columnSpacingOverrides?.['scale'] ?? 0;
+            nextScore = nextScore.replaceMeasure(
+              pIdx,
+              sIdx,
+              mIdx,
+              m.withColumnSpacingOverride('scale', Number((prevScale - 0.35).toFixed(3))),
+            );
+          });
+        });
+      }
+      onUpdateScore(nextScore);
+    },
+    onLoosenSpacing: () => {
+      if (!onUpdateScore) return;
+      const targetMeasures =
+        selection.length > 0
+          ? Array.from(new Set(selection.map((s) => s.measureIndex)))
+          : (() => {
+              for (const page of layout?.pages ?? []) {
+                for (const sys of page.systemLayouts) {
+                  const mList = sys.staffLayouts[0]?.measureLayouts ?? [];
+
+                  if (mList.some((m) => m.measureIndex === currentVisibleMeasure)) {
+                    return mList.map((m) => m.measureIndex);
+                  }
+                }
+              }
+              return [currentVisibleMeasure];
+            })();
+      let nextScore = score;
+
+      for (const mIdx of targetMeasures) {
+        score.parts.forEach((part, pIdx) => {
+          part.staves.forEach((staff, sIdx) => {
+            const m = staff.measures[mIdx];
+            if (!m) return;
+            const prevScale = m.columnSpacingOverrides?.['scale'] ?? 0;
+            nextScore = nextScore.replaceMeasure(
+              pIdx,
+              sIdx,
+              mIdx,
+              m.withColumnSpacingOverride('scale', Number((prevScale + 0.35).toFixed(3))),
+            );
+          });
+        });
+      }
+      onUpdateScore(nextScore);
+    },
+    onResetNoteSpacing: () => {
+      if (!onUpdateScore) return;
+      const targetMeasures =
+        selection.length > 0
+          ? Array.from(new Set(selection.map((s) => s.measureIndex)))
+          : Array.from({ length: score.getMeasureCount() }, (_, i) => i);
+      let nextScore = score;
+
+      for (const mIdx of targetMeasures) {
+        score.parts.forEach((part, pIdx) => {
+          part.staves.forEach((staff, sIdx) => {
+            const m = staff.measures[mIdx];
+            if (!m) return;
+            nextScore = nextScore.replaceMeasure(
+              pIdx,
+              sIdx,
+              mIdx,
+              m.withColumnSpacingOverrides(undefined),
+            );
+          });
+        });
+      }
+      onUpdateScore(nextScore);
+    },
+    onResetStaffSpacing: () => {
+      if (!onUpdateScore) return;
+      const targetMeasures =
+        selection.length > 0
+          ? Array.from(new Set(selection.map((s) => s.measureIndex)))
+          : Array.from({ length: score.getMeasureCount() }, (_, i) => i);
+      let nextScore = score;
+
+      for (const mIdx of targetMeasures) {
+        nextScore = nextScore.withMeasureMetadata(mIdx, { topSystemDistance: undefined });
+        nextScore.parts.forEach((part, pIdx) => {
+          part.staves.forEach((staff, sIdx) => {
+            const m = staff.measures[mIdx];
+            if (!m || m.staffDistance === undefined) return;
+            nextScore = nextScore.replaceMeasure(pIdx, sIdx, mIdx, m.withStaffDistance(undefined));
+          });
+        });
+      }
+      onUpdateScore(nextScore);
+    },
+    onStaffSizeDelta: (delta: number) => {
+      if (!onUpdateScore) return;
+      const currentSpacing = layoutConfig.staffLineSpacing || 10;
+      const nextSpacing = Math.max(6, Math.min(16, currentSpacing + delta));
+      onUpdateScore(score.withLayoutConfig({ ...layoutConfig, staffLineSpacing: nextSpacing }));
+    },
+    onAutoFitStaffSize: () => {
+      if (!onUpdateScore) return;
+      const totalStaves = score.getAllStaves().length;
+      const optimalSpacing =
+        totalStaves >= 8 ? 7 : totalStaves >= 5 ? 8.5 : totalStaves >= 3 ? 9.5 : 10;
+      onUpdateScore(score.withLayoutConfig({ ...layoutConfig, staffLineSpacing: optimalSpacing }));
+    },
+    isCueStaff: (() => {
+      const sel = effectiveActionSelection[0];
+      if (!sel) return false;
+      const staff = score.parts[sel.partIndex]?.staves[sel.staffIndex];
+      return staff?.sizeScale !== undefined && staff.sizeScale < 1;
+    })(),
+    onCueStaffToggle: (enabled?: boolean) => {
+      if (!onUpdateScore) return;
+      const targets =
+        effectiveActionSelection.length > 0
+          ? effectiveActionSelection
+          : [{ partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 0 }];
+      const firstSel = targets[0];
+      const firstStaff = score.parts[firstSel.partIndex]?.staves[firstSel.staffIndex];
+      if (!firstStaff) return;
+      const isCurrentlyCue = firstStaff.sizeScale !== undefined && firstStaff.sizeScale < 1;
+      const nextCue = enabled !== undefined ? enabled : !isCurrentlyCue;
+      const nextScale = nextCue ? 0.75 : undefined;
+      const processed = new Set<string>();
+      let nextScore = score;
+
+      for (const sel of targets) {
+        const key = `${sel.partIndex}:${sel.staffIndex}`;
+        if (processed.has(key)) continue;
+        processed.add(key);
+        const staff = nextScore.parts[sel.partIndex]?.staves[sel.staffIndex];
+        if (!staff) continue;
+        nextScore = nextScore.replaceStaff(
+          sel.partIndex,
+          sel.staffIndex,
+          staff.withSizeScale(nextScale),
+        );
+      }
+      onUpdateScore(nextScore);
+    },
+    hideEmptyStaves: !!layoutConfig.hideEmptyStaves,
+    onToggleHideEmptyStaves: () => {
+      if (!onUpdateScore) return;
+      onUpdateScore(
+        score.withLayoutConfig({
+          ...layoutConfig,
+          hideEmptyStaves: !layoutConfig.hideEmptyStaves,
+        }),
+      );
+    },
+    showSystemDividers: !!layoutConfig.systemDivider,
+    onToggleSystemDividers: () => {
+      if (!onUpdateScore) return;
+      onUpdateScore(
+        score.withLayoutConfig({
+          ...layoutConfig,
+          systemDivider: !layoutConfig.systemDivider,
+        }),
+      );
+    },
+    onFlattenBeam: () => {
+      if (!onUpdateScore) return;
+      if (selectedMarking?.kind === 'beam') {
+        onUpdateScore(
+          updateNoteInScore(score, selectedMarking.start, (n) =>
+            n.withBeamOverride({ flat: true, leftDy: 0, rightDy: 0 }),
+          ),
+        );
+        return;
+      }
+      if (selection.length > 0) {
+        applyBulkUpdate((currScore, sel) =>
+          updateNoteInScore(currScore, sel, (n) =>
+            n.withBeamOverride({ flat: true, leftDy: 0, rightDy: 0 }),
+          ),
+        );
+      }
+    },
+    onResetBeamSlope: () => {
+      if (!onUpdateScore) return;
+      if (selectedMarking?.kind === 'beam') {
+        onUpdateScore(
+          updateNoteInScore(score, selectedMarking.start, (n) => n.withBeamOverride(undefined)),
+        );
+        return;
+      }
+      if (selection.length > 0) {
+        applyBulkUpdate((currScore, sel) =>
+          updateNoteInScore(currScore, sel, (n) => n.withBeamOverride(undefined)),
+        );
+      }
+    },
+    onResetStemLength: () => {
+      if (!onUpdateScore) return;
+      if (selectedMarking?.kind === 'stem') {
+        onUpdateScore(
+          updateNoteInScore(score, selectedMarking.start, (n) => n.withStemLengthDelta(undefined)),
+        );
+        return;
+      }
+      if (selection.length > 0) {
+        applyBulkUpdate((currScore, sel) =>
+          updateNoteInScore(currScore, sel, (n) => n.withStemLengthDelta(undefined)),
+        );
+      }
+    },
+    onFlipCurve: () => {
+      if (!onUpdateScore) return;
+      if (selectedMarking?.kind === 'slur') {
+        const slurNum = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 1;
+        onUpdateScore(
+          updateNoteInScore(score, selectedMarking.start, (n) => {
+            const slurs = n.slurs?.length ? n.slurs : n.slur ? [n.slur] : [];
+            return n.withSlurs(
+              slurs.map((s) =>
+                (s.number ?? 1) === slurNum && s.placement === 'start'
+                  ? { ...s, direction: s.direction === 'down' ? 'up' : 'down' }
+                  : s,
+              ),
+            );
+          }),
+        );
+        return;
+      }
+      if (selectedMarking?.kind === 'tie') {
+        const tieIdx = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 0;
+        onUpdateScore(
+          updateNoteInScore(score, { ...selectedMarking.start, pitchIndex: tieIdx }, (n) => {
+            const target = n.notes[tieIdx] ?? n.notes[0];
+            if (!target) return n;
+            const currentDir = target.tieSpans?.find((t) => t.placement === 'start')?.direction;
+            const nextDir: 'up' | 'down' = currentDir === 'down' ? 'up' : 'down';
+            const updatedNotes = n.notes.map((note, idx) =>
+              idx === tieIdx ? note.withTieDirection(nextDir) : note,
+            );
+            return new NoteSet(updatedNotes);
+          }),
+        );
+        return;
+      }
+      if (selection.length > 0) {
+        applyBulkUpdate((currScore, sel) =>
+          updateNoteInScore(currScore, sel, (n) => {
+            const slurs = n.slurs?.length ? n.slurs : n.slur ? [n.slur] : [];
+            if (slurs.length === 0) return n;
+            return n.withSlurs(
+              slurs.map((s) =>
+                s.placement === 'start'
+                  ? { ...s, direction: s.direction === 'down' ? 'up' : 'down' }
+                  : s,
+              ),
+            );
+          }),
+        );
+      }
+    },
+    onResetCurveShape: () => {
+      if (!onUpdateScore) return;
+      if (selectedMarking?.kind === 'slur') {
+        const slurNum = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 1;
+        onUpdateScore(
+          updateNoteInScore(score, selectedMarking.start, (n) =>
+            n.withSlurBezierOffsets(slurNum, undefined),
+          ),
+        );
+        return;
+      }
+      if (selectedMarking?.kind === 'tie') {
+        const tieIdx = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 0;
+        onUpdateScore(
+          updateNoteInScore(score, { ...selectedMarking.start, pitchIndex: tieIdx }, (n) =>
+            n.withTieBezierOffsets(undefined, tieIdx),
+          ),
+        );
+        return;
+      }
+      if (selection.length > 0) {
+        applyBulkUpdate((currScore, sel) =>
+          updateNoteInScore(currScore, sel, (n) =>
+            n.withSlurBezierOffsets(1, undefined).withTieBezierOffsets(undefined),
+          ),
+        );
+      }
+    },
+    onAlignMarkingsInRow: () => {
+      if (!onUpdateScore) return;
+      // Aligns the vertical dy offset of markings of the selected kind (or dynamics/hairpins) across the selected range or current system
+      const targetKind = selectedMarking?.kind ?? 'dynamic';
+      const targetMeasures =
+        selection.length > 0
+          ? Array.from(new Set(selection.map((s) => s.measureIndex)))
+          : (() => {
+              const anchorM = selectedMarking?.start.measureIndex ?? currentVisibleMeasure;
+
+              for (const page of layout?.pages ?? []) {
+                for (const sys of page.systemLayouts) {
+                  const mList = sys.staffLayouts[0]?.measureLayouts ?? [];
+
+                  if (mList.some((m) => m.measureIndex === anchorM)) {
+                    return mList.map((m) => m.measureIndex);
+                  }
+                }
+              }
+              return [anchorM];
+            })();
+      const pIdx = selectedMarking?.start.partIndex ?? selection[0]?.partIndex ?? 0;
+      const sIdx = selectedMarking?.start.staffIndex ?? selection[0]?.staffIndex ?? 0;
+      const refDy = selectedMarking
+        ? (getNoteFromScore(score, selectedMarking.start)?.markingOffsets?.[targetKind]?.dy ?? 0)
+        : 0;
+      let nextScore = score;
+
+      for (const mIdx of targetMeasures) {
+        const measure = nextScore.parts[pIdx]?.staves[sIdx]?.measures[mIdx];
+        if (!measure) continue;
+        measure.voices.forEach((voice, vIdx) => {
+          voice.forEach((ns, nIdx) => {
+            const existing = ns.markingOffsets?.[targetKind];
+
+            if (
+              existing ||
+              (targetKind === 'dynamic' && ns.notes[0]?.dynamic) ||
+              (targetKind === 'hairpin' && ns.hairpin)
+            ) {
+              nextScore = nextScore.replaceNote(
+                pIdx,
+                sIdx,
+                mIdx,
+                nIdx,
+                ns.withMarkingOffset(targetKind, { dx: existing?.dx ?? 0, dy: refDy }),
+                vIdx,
+              );
+            }
+          });
+        });
+      }
+      onUpdateScore(nextScore);
+    },
+    onResetMarkingPosition: () => {
+      if (!onUpdateScore) return;
+      if (selectedMarking) {
+        const anchor = selectedMarking.start;
+
+        if (selectedMarking.kind === 'beam') {
+          onUpdateScore(updateNoteInScore(score, anchor, (n) => n.withBeamOverride(undefined)));
+          return;
+        }
+        if (selectedMarking.kind === 'stem') {
+          onUpdateScore(updateNoteInScore(score, anchor, (n) => n.withStemLengthDelta(undefined)));
+          return;
+        }
+        if (selectedMarking.kind === 'slur') {
+          const slurNum = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 1;
+          onUpdateScore(
+            updateNoteInScore(score, anchor, (n) => n.withSlurBezierOffsets(slurNum, undefined)),
+          );
+          return;
+        }
+        if (selectedMarking.kind === 'tie') {
+          const tieIdx = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 0;
+          onUpdateScore(
+            updateNoteInScore(score, { ...anchor, pitchIndex: tieIdx }, (n) =>
+              n.withTieBezierOffsets(undefined, tieIdx),
+            ),
+          );
+          return;
+        }
+        if (BAR_KINDS.has(selectedMarking.kind) || anchor.noteIndex < 0) {
+          onUpdateScore(
+            score.withMeasureMarkingOffset(anchor.measureIndex, selectedMarking.kind, undefined),
+          );
+          return;
+        }
+
+        const key =
+          selectedMarking.detail !== undefined
+            ? `${selectedMarking.kind}:${selectedMarking.detail}`
+            : selectedMarking.kind;
+        onUpdateScore(
+          updateNoteInScore(score, anchor, (n) =>
+            n.withMarkingOffset(key, undefined).withMarkingOffset(selectedMarking.kind, undefined),
+          ),
+        );
+        return;
+      }
+      if (effectiveActionSelection.length > 0) {
+        let nextScore = score;
+
+        for (const sel of effectiveActionSelection) {
+          const onsetKey = String(sel.noteIndex);
+          nextScore = updateNoteInScore(nextScore, sel, (n) => n.resetEngraveOverrides());
+          nextScore.parts.forEach((part, pIdx) => {
+            part.staves.forEach((staff, sIdx) => {
+              const m = staff.measures[sel.measureIndex];
+              if (!m) return;
+              nextScore = nextScore.replaceMeasure(
+                pIdx,
+                sIdx,
+                sel.measureIndex,
+                isFullMeasureSelection
+                  ? m.withColumnSpacingOverrides(undefined)
+                  : m.withColumnSpacingOverride(onsetKey, undefined),
+              );
+            });
+          });
+        }
+        onUpdateScore(nextScore);
+      }
+    },
+    onResetAllEngraveOverrides: () => {
+      if (!onUpdateScore) return;
+      let nextScore = score;
+      const targetMeasures =
+        selection.length > 0
+          ? Array.from(new Set(selection.map((s) => s.measureIndex)))
+          : Array.from({ length: score.getMeasureCount() }, (_, i) => i);
+
+      for (const mIdx of targetMeasures) {
+        nextScore = nextScore.withMeasureMetadata(mIdx, {
+          markingOffsets: undefined,
+        });
+        nextScore.parts.forEach((part, pIdx) => {
+          part.staves.forEach((staff, sIdx) => {
+            const m = staff.measures[mIdx];
+            if (!m) return;
+            const cleanedVoices = m.voices.map((voice) =>
+              voice.map((ns) => ns.resetEngraveOverrides()),
+            );
+            nextScore = nextScore.replaceMeasure(
+              pIdx,
+              sIdx,
+              mIdx,
+              m
+                .withVoices(cleanedVoices)
+                .withColumnSpacingOverrides(undefined)
+                .withMarkingOffset('', undefined),
+            );
+          });
+        });
+      }
+      onUpdateScore(nextScore);
+    },
+    selectedStaffText:
+      selection.length > 0 ? (getNoteFromScore(score, selection[0])?.staffText ?? null) : null,
+    currentVoltaNumbers: currentVoltaNumbers,
+    currentRepeatTypes: currentRepeatTypes,
+    onMultiMeasureRestChange: () => {
+      if (selection.length > 0 && onUpdateScore) {
+        const selectionByPart = new Map<number, number[]>();
+
+        for (const sel of selection) {
+          if (!selectionByPart.has(sel.partIndex)) {
+            selectionByPart.set(sel.partIndex, []);
+          }
+          selectionByPart.get(sel.partIndex)!.push(sel.measureIndex);
+        }
+
+        let newScore = score;
+        let didChange = false;
+
+        for (const [partIndex, measureIndices] of selectionByPart.entries()) {
+          const uniqueMeasures = Array.from(new Set(measureIndices)).sort((a, b) => a - b);
+
+          if (uniqueMeasures.length >= 2) {
+            const minMeasureIndex = uniqueMeasures[0];
+            const maxMeasureIndex = uniqueMeasures[uniqueMeasures.length - 1];
+            const length = maxMeasureIndex - minMeasureIndex + 1;
+
+            const part = newScore.parts[partIndex];
+            const newStaves = [...part.staves];
+
+            // A multi-bar rest stands for bars of silence. Writing one over bars with music in
+            // them used to replace that music with rests; it now refuses, and points at the
+            // setting that condenses empty bars without touching anything (`RUL-M1`).
+            const isRemovingAny = part.staves.some(
+              (st) => st.measures[minMeasureIndex]?.multiMeasureRestCount !== undefined,
+            );
+            const hasMusic = part.staves.some((st) =>
+              st.measures
+                .slice(minMeasureIndex, maxMeasureIndex + 1)
+                .some((m) => m.voices.some((v) => v.some((ns) => !ns.isRest))),
+            );
+
+            if (!isRemovingAny && hasMusic) {
+              setHarmonizeFeedback({
+                message: t.multiMeasureRestNeedsEmptyBars,
+                severity: 'warning',
+              });
+              continue;
+            }
+
+            for (let staffIndex = 0; staffIndex < part.staves.length; staffIndex++) {
+              const staff = part.staves[staffIndex];
+              const newMeasures = [...staff.measures];
+
+              const firstMeasure = newMeasures[minMeasureIndex];
+              const isRemoving = firstMeasure.multiMeasureRestCount !== undefined;
+
+              if (isRemoving) {
+                newMeasures[minMeasureIndex] = firstMeasure.withMultiMeasureRestCount(undefined);
+              } else {
+                const wholeRest = new NoteSet([new Note(Duration.Whole, undefined, true)]);
+                newMeasures[minMeasureIndex] = firstMeasure
+                  .withVoices([[wholeRest]])
+                  .withMultiMeasureRestCount(length);
+
+                for (let i = minMeasureIndex + 1; i <= maxMeasureIndex; i++) {
+                  const m = newMeasures[i];
+                  newMeasures[i] = m
+                    .withVoices([[new NoteSet([new Note(Duration.Whole, undefined, true)])]])
+                    .withMultiMeasureRestCount(undefined);
+                }
+              }
+
+              newStaves[staffIndex] = staff.withMeasures(newMeasures);
+            }
+
+            const newPart = part.withStaves(newStaves);
+            const newParts = [...newScore.parts];
+            newParts[partIndex] = newPart;
+            newScore = newScore.withParts(newParts);
+            didChange = true;
+          }
+        }
+
+        if (didChange) {
+          onUpdateScore(newScore);
+        }
+      }
+    },
+    ...props,
+  };
+  tupletChangeRef.current = toolbarProps.onTupletChange;
+
+  // ─── Quick actions panel ───────────────────────────────────────────────────
+  // A small bar that docks in the gap under the staff system holding the
+  // selection, offering the handful of edits that selection actually supports.
+  // Everything it invokes is a handler the main toolbar already uses, so the
+  // two can never drift apart.
+  // The toolbar is the most expensive thing on the page to re-render, and it re-rendered on
+  // every keystroke purely because its props were rebuilt inline. Stabilising the callbacks
+  // lets `memo(NoteInputToolbar)` do its job without the handlers going stale.
+  const stableToolbarProps = useStableHandlers(toolbarProps);
 
   const quickActionContext = useMemo(
     () =>
@@ -7542,50 +11639,8 @@ export function ScoreCanvas({
     changedMeasures: isAnnotationMode ? changedMeasures : null,
   });
 
-  const [quickActionsPinned, setQuickActionsPinned] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('scorelabs_quick_actions_pinned') === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [quickActionsHidden, setQuickActionsHidden] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('scorelabs_quick_actions_hidden') === '1';
-    } catch {
-      return false;
-    }
-  });
-
-  const handleToggleQuickActionsPinned = useCallback(() => {
-    setQuickActionsPinned((prev) => {
-      const next = !prev;
-
-      try {
-        window.localStorage.setItem('scorelabs_quick_actions_pinned', next ? '1' : '0');
-      } catch {
-        // Ignore storage errors in private mode.
-      }
-      return next;
-    });
-  }, []);
-
-  const handleToggleQuickActionsHidden = useCallback(() => {
-    setQuickActionsHidden((prev) => {
-      const next = !prev;
-
-      try {
-        window.localStorage.setItem('scorelabs_quick_actions_hidden', next ? '1' : '0');
-      } catch {
-        // Ignore storage errors in private mode.
-      }
-      return next;
-    });
-  }, []);
-
   const showQuickActions =
     isEditingPanelVisible &&
-    !quickActionsHidden &&
     !!quickActionContext &&
     !!quickActionAnchor &&
     !isAnyPlaybackActive &&
@@ -7876,13 +11931,32 @@ export function ScoreCanvas({
     onResetZoom,
   };
 
-  const renderEditingQuickActionsPanel = (pageWidth: number, pinned: boolean) => {
+  /** Renders the panel on the page that owns the anchor, or nothing elsewhere. */
+  const renderQuickActions = (pageIndex: number): React.JSX.Element | null => {
+    // Reviewing a submission, the panel offers the review's actions instead of editing ones.
+    if (review.panelProps && !isAnyPlaybackActive) {
+      if (review.panelProps.anchor.pageIndex !== pageIndex) return null;
+      return (
+        <QuickActionsPanel
+          context={review.panelProps.context}
+          anchor={review.panelProps.anchor}
+          pageWidth={layout?.pages[pageIndex]?.width ?? 0}
+          zoomLevel={zoomLevel}
+          actions={review.panelProps.actions}
+          colorChoices={review.panelProps.colorChoices}
+          reviewState={review.panelProps.reviewState}
+          title={review.panelProps.title}
+        />
+      );
+    }
     if (!showQuickActions || !quickActionContext || !quickActionAnchor) return null;
+    if (quickActionAnchor.pageIndex !== pageIndex) return null;
+
     return (
       <QuickActionsPanel
         context={quickActionContext}
         anchor={quickActionAnchor}
-        pageWidth={pageWidth}
+        pageWidth={layout?.pages[pageIndex]?.width ?? 0}
         zoomLevel={zoomLevel}
         isTouchMode={hasTouch || penSeen}
         hasClipboard={hasClipboardContent}
@@ -7914,42 +11988,8 @@ export function ScoreCanvas({
               }
             : undefined
         }
-        isPinned={pinned}
-        onTogglePin={handleToggleQuickActionsPinned}
-        onHide={handleToggleQuickActionsHidden}
       />
     );
-  };
-
-  /** Renders the panel on the page that owns the anchor, or nothing elsewhere. */
-  const renderQuickActions = (pageIndex: number): React.JSX.Element | null => {
-    // Reviewing a submission, the panel offers the review's actions instead of editing ones.
-    if (review.panelProps && !isAnyPlaybackActive) {
-      if (review.panelProps.anchor.pageIndex !== pageIndex) return null;
-      return (
-        <QuickActionsPanel
-          context={review.panelProps.context}
-          anchor={review.panelProps.anchor}
-          pageWidth={layout?.pages[pageIndex]?.width ?? 0}
-          zoomLevel={zoomLevel}
-          actions={review.panelProps.actions}
-          colorChoices={review.panelProps.colorChoices}
-          reviewState={review.panelProps.reviewState}
-          title={review.panelProps.title}
-        />
-      );
-    }
-    if (quickActionsPinned) return null;
-    if (!showQuickActions || !quickActionContext || !quickActionAnchor) return null;
-    if (quickActionAnchor.pageIndex !== pageIndex) return null;
-
-    return renderEditingQuickActionsPanel(layout?.pages[pageIndex]?.width ?? 0, false);
-  };
-
-  /** Renders the docked Quick Actions bar above the score when pinned. */
-  const renderPinnedQuickActions = (): React.JSX.Element | null => {
-    if (!quickActionsPinned || review.panelProps) return null;
-    return renderEditingQuickActionsPanel(layout?.pages[0]?.width ?? 0, true);
   };
 
   const handleConductorUpdate = useCallback(
@@ -8022,68 +12062,11 @@ export function ScoreCanvas({
   // Pen note entry: a stylus writes on the page in edit mode. Everything else it does — a tap
   // to select, a finger to scroll — goes on working as before.
   const penEnabled = isEditMode && !isEngraveMode && !review.active && !isAnyPlaybackActive;
-  const inkUndoHandlersRef = useRef<Map<number, () => boolean>>(new Map());
-
-  const handleStylusUndo = useCallback(() => {
-    for (const undoInk of inkUndoHandlersRef.current.values()) {
-      if (undoInk()) return;
-    }
-    onUndo?.();
-  }, [onUndo]);
-
-  useEffect(() => {
-    const toggleEraser = () => {
-      setPenSeen(true);
-      setPenInputMode((prev) => (prev === 'erase' ? 'write' : 'erase'));
-    };
-
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === 'SCORELABS_PENCIL_TOGGLE_ERASER') toggleEraser();
-    };
-    window.addEventListener('scorelabs:pencil-toggle-eraser', toggleEraser);
-    window.addEventListener('message', onMessage);
-    return () => {
-      window.removeEventListener('scorelabs:pencil-toggle-eraser', toggleEraser);
-      window.removeEventListener('message', onMessage);
-    };
-  }, []);
-
   const handlePenWrite = useCallback(
     (write: PenWrite) => {
-      let nextScore = write.score;
-
-      // Auto-append empty measures when writing near the end of the score so the composer never
-      // hits a dead end mid-phrase (like StaffPad).
-      if (
-        (write.notes > 0 || write.chords > 0 || write.rests > 0) &&
-        write.measureIndex !== undefined
-      ) {
-        const totalMeasures = nextScore.parts[0]?.staves[0]?.measures.length ?? 0;
-
-        if (totalMeasures > 0 && write.measureIndex >= totalMeasures - 2) {
-          for (let i = 0; i < 4; i++) {
-            nextScore = nextScore.addMeasureAtTheEnd();
-          }
-        }
-      }
-
-      onUpdateScore?.(nextScore);
+      onUpdateScore?.(write.score);
       if (write.cursor) setSelection([write.cursor]);
       lastEnteredRef.current = null;
-
-      // Immediate audio feedback for newly committed pen notes/chords.
-      if (
-        write.previewPitches &&
-        write.previewPitches.length > 0 &&
-        write.partIndex !== undefined
-      ) {
-        const instrument = nextScore.parts[write.partIndex]?.instrument;
-
-        for (const pitch of write.previewPitches) {
-          audioPlayer?.playPitch(pitch, undefined, instrument);
-        }
-      }
-
       trackNoteEntry('pen', 'note', write.notes);
       trackNoteEntry('pen', 'rest', write.rests);
       trackNoteEntry('pen', 'chord', write.chords);
@@ -8092,7 +12075,7 @@ export function ScoreCanvas({
       if (write.marks) trackEditorAction('penMark', 'pen', { count: write.marks });
       if (write.alternative) trackEditorAction('penAlternative', 'pen');
     },
-    [onUpdateScore, audioPlayer],
+    [onUpdateScore],
   );
 
   const canStylusBypassInkAt = useCallback(
@@ -8139,30 +12122,21 @@ export function ScoreCanvas({
 
     return (
       <>
-        {penEnabled && (
-          <Suspense fallback={null}>
-            <PenOverlay
-              layout={layout}
-              pageIndex={pIdx}
-              score={score}
-              voiceIndex={activeVoice}
-              enabled={penEnabled}
-              selectOnly={penSeen && penInputMode === 'select'}
-              eraseOnly={penSeen && penInputMode === 'erase'}
-              scale={scale}
-              drawWithAnyPointer={fingerDraws}
-              canBypassInkAt={(x, y) => canStylusBypassInkAt(x, y, pIdx)}
-              hasDraggableNoteAt={(x, y) => hasStylusDraggableNoteAt(x, y, pIdx)}
-              hasGhostNote={ghostNote !== null}
-              onPenSeen={handlePenSeen}
-              onRegisterInkUndo={(fn) => {
-                if (fn) inkUndoHandlersRef.current.set(pIdx, fn);
-                else inkUndoHandlersRef.current.delete(pIdx);
-              }}
-              onWrite={handlePenWrite}
-            />
-          </Suspense>
-        )}
+        <PenOverlay
+          layout={layout}
+          pageIndex={pIdx}
+          score={score}
+          voiceIndex={activeVoice}
+          enabled={penEnabled}
+          selectOnly={penSeen && penInputMode === 'select'}
+          scale={scale}
+          drawWithAnyPointer={fingerDraws}
+          canBypassInkAt={(x, y) => canStylusBypassInkAt(x, y, pIdx)}
+          hasDraggableNoteAt={(x, y) => hasStylusDraggableNoteAt(x, y, pIdx)}
+          hasGhostNote={ghostNote !== null}
+          onPenSeen={handlePenSeen}
+          onWrite={handlePenWrite}
+        />
         <SelectionHandlesOverlay
           score={score}
           layout={layout}
@@ -8225,19 +12199,7 @@ export function ScoreCanvas({
         WebkitTapHighlightColor: 'transparent',
       }}
     >
-      {/* ── Pinned MuseScore-style Note Input Strip (desktop edit mode) ───────────── */}
-      {!testMode &&
-        !hideToolbar &&
-        orientation === 'vertical' &&
-        isEditMode &&
-        score?.layoutConfig?.scoreType !== 'kids' &&
-        showNoteInputStrip && (
-          <NoteInputStrip
-            toolbarProps={stableToolbarProps as never}
-            isPremium={hasPremiumAccess}
-            onPremiumAction={(action, feature) => requirePremium(feature, action)}
-          />
-        )}
+      {/* ── Top bar playback control (only in vertical palette mode) ──────────────── */}
 
       <Box
         sx={{
@@ -8287,13 +12249,7 @@ export function ScoreCanvas({
               onEnterDrum={handleEnterDrumFromPalette}
               drumKeyOn={!!score.layoutConfig?.drumKey}
               onToggleDrumKey={handleToggleDrumKey}
-              quickActionsHidden={quickActionsHidden}
-              onToggleQuickActionsHidden={handleToggleQuickActionsHidden}
-              sx={
-                orientation === 'horizontal' && roomForFullScreen
-                  ? HORIZONTAL_TOOLBAR_FULLSCREEN_SX
-                  : undefined
-              }
+              sx={orientation === 'horizontal' && roomForFullScreen ? { pr: 6.5 } : undefined}
             />
           </Box>
         )}
@@ -8412,50 +12368,41 @@ export function ScoreCanvas({
                   '&::-webkit-scrollbar': { height: 4 },
                 }}
               >
-                {(() => {
-                  const partLabels = formatPartLabels(score.parts, t.part || 'Part');
-                  const labelByPartId = new Map<string, string>(
-                    score.parts.map((p, i) => [p.id, partLabels[i]]),
+                {score.getViews().map((view) => {
+                  const currentViewId = activeViewId ?? 'score';
+                  const isSelected = view.id === currentViewId;
+                  const label = view.kind === 'score' ? t.fullScore || 'Full Score' : view.name;
+                  return (
+                    <Box
+                      key={view.id}
+                      component="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      onClick={() => onSelectView(view.id)}
+                      sx={{
+                        border: '1px solid',
+                        borderColor: isSelected ? 'primary.main' : 'divider',
+                        bgcolor: isSelected ? 'primary.main' : 'transparent',
+                        color: isSelected ? 'primary.contrastText' : 'text.secondary',
+                        borderRadius: '999px',
+                        px: 1.25,
+                        py: 0.25,
+                        fontSize: '0.75rem',
+                        fontWeight: isSelected ? 600 : 500,
+                        lineHeight: 1.4,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        transition: 'all 0.15s ease',
+                        '&:hover': {
+                          borderColor: 'primary.main',
+                          color: isSelected ? 'primary.contrastText' : 'text.primary',
+                        },
+                      }}
+                    >
+                      {label}
+                    </Box>
                   );
-                  return score.getViews().map((view) => {
-                    const currentViewId = activeViewId ?? 'score';
-                    const isSelected = view.id === currentViewId;
-                    const label =
-                      view.kind === 'score'
-                        ? t.fullScore || 'Full Score'
-                        : labelByPartId.get(view.id) || view.name;
-                    return (
-                      <Box
-                        key={view.id}
-                        component="button"
-                        role="tab"
-                        aria-selected={isSelected}
-                        onClick={() => onSelectView(view.id)}
-                        sx={{
-                          border: '1px solid',
-                          borderColor: isSelected ? 'primary.main' : 'divider',
-                          bgcolor: isSelected ? 'primary.main' : 'transparent',
-                          color: isSelected ? 'primary.contrastText' : 'text.secondary',
-                          borderRadius: '999px',
-                          px: 1.25,
-                          py: 0.25,
-                          fontSize: '0.75rem',
-                          fontWeight: isSelected ? 600 : 500,
-                          lineHeight: 1.4,
-                          cursor: 'pointer',
-                          whiteSpace: 'nowrap',
-                          transition: 'all 0.15s ease',
-                          '&:hover': {
-                            borderColor: 'primary.main',
-                            color: isSelected ? 'primary.contrastText' : 'text.primary',
-                          },
-                        }}
-                      >
-                        {label}
-                      </Box>
-                    );
-                  });
-                })()}
+                })}
               </Box>
             )}
             {orientation === 'vertical' && isAnyPlaybackActive && (
@@ -8472,7 +12419,6 @@ export function ScoreCanvas({
               >
                 <PlaybackTimeline
                   currentTime={playbackTime}
-                  subscribePlaybackTime={subscribePlaybackTime}
                   duration={totalDuration || audioPlayer?.getTotalDuration() || 0}
                   onSeek={(t) => audioPlayer?.seek(t)}
                   trackedNotes={audioPlayer?.getTrackedNotes() ?? []}
@@ -8488,45 +12434,41 @@ export function ScoreCanvas({
                   zIndex: 1200,
                 }}
               >
-                <Suspense fallback={null}>
-                  <ConductorModePanel
-                    enabled={conductorEnabled}
-                    pattern={conductorPattern}
-                    onPatternChange={setConductorPattern}
-                    onUpdate={handleConductorUpdate}
-                    onClose={() => setConductorEnabled(false)}
-                    scoreBpm={score.bpm}
-                    playbackSpeed={playbackSpeed}
-                    isPlaying={isPlaying ?? false}
-                    onPlay={handlePlayPause}
-                  />
-                </Suspense>
+                <ConductorModePanel
+                  enabled={conductorEnabled}
+                  pattern={conductorPattern}
+                  onPatternChange={setConductorPattern}
+                  onUpdate={handleConductorUpdate}
+                  onClose={() => setConductorEnabled(false)}
+                  scoreBpm={score.bpm}
+                  playbackSpeed={playbackSpeed}
+                  isPlaying={isPlaying ?? false}
+                  onPlay={handlePlayPause}
+                />
               </Box>
             )}
             {isConductorStage && (
-              <Suspense fallback={null}>
-                <ConductorStageView
-                  score={viewScore}
-                  audioPlayer={audioPlayer}
-                  currentTime={playbackTime}
-                  isPlaying={isPlaying ?? false}
-                  onPlayPause={handlePlayPause}
-                  onClose={leaveConductorStage}
-                  layoutConfig={layoutConfig}
-                  visiblePartIndices={visiblePartIndices}
-                  theme={theme}
-                  onPlaybackSpeedChange={onPlaybackSpeedChange}
-                  playbackSpeed={playbackSpeed}
-                  stageLayout={score.stageLayout}
-                  hasPremium={hasPremiumAccess}
-                  onRequestPremium={(feature) => onUpgrade?.({ feature, tier: 'premium' })}
-                  onStageLayoutChange={
-                    onUpdateScore
-                      ? (layout) => onUpdateScore(score.withStageLayout(layout) as Score)
-                      : undefined
-                  }
-                />
-              </Suspense>
+              <ConductorStageView
+                score={viewScore}
+                audioPlayer={audioPlayer}
+                currentTime={playbackTime}
+                isPlaying={isPlaying ?? false}
+                onPlayPause={handlePlayPause}
+                onClose={leaveConductorStage}
+                layoutConfig={layoutConfig}
+                visiblePartIndices={visiblePartIndices}
+                theme={theme}
+                onPlaybackSpeedChange={onPlaybackSpeedChange}
+                playbackSpeed={playbackSpeed}
+                stageLayout={score.stageLayout}
+                hasPremium={hasPremiumAccess}
+                onRequestPremium={(feature) => onUpgrade?.({ feature, tier: 'premium' })}
+                onStageLayoutChange={
+                  onUpdateScore
+                    ? (layout) => onUpdateScore(score.withStageLayout(layout) as Score)
+                    : undefined
+                }
+              />
             )}
             {transcribe.status !== 'idle' && (
               <TranscribeRecordingStrip
@@ -8599,22 +12541,20 @@ export function ScoreCanvas({
                   overflow: 'hidden',
                 }}
               >
-                <Suspense fallback={null}>
-                  <WaterfallCanvas
-                    ref={waterfallScrollRef}
-                    onScroll={handleWaterfallScroll}
-                    notes={waterfallNotes}
-                    currentTime={playbackTime}
-                    isPlaying={isAnyPlaybackActive}
-                    audioPlayer={audioPlayer}
-                    showKeyboard={showKeyboard}
-                    pressedMidiNotes={pressedMidiNotes}
-                    ignoreOctaves={ignoreOctaves}
-                    onStatsUpdate={setLearningStats}
-                    hasMidi={midiDevicesConnected}
-                    height="100%"
-                  />
-                </Suspense>
+                <WaterfallCanvas
+                  ref={waterfallScrollRef}
+                  onScroll={handleWaterfallScroll}
+                  notes={waterfallNotes}
+                  currentTime={playbackTime}
+                  isPlaying={isAnyPlaybackActive}
+                  audioPlayer={audioPlayer}
+                  showKeyboard={showKeyboard}
+                  pressedMidiNotes={pressedMidiNotes}
+                  ignoreOctaves={ignoreOctaves}
+                  onStatsUpdate={setLearningStats}
+                  hasMidi={midiDevicesConnected}
+                  height="100%"
+                />
                 {showKeyboard && (
                   <Box
                     sx={{
@@ -8646,12 +12586,6 @@ export function ScoreCanvas({
                       chordMode={keyboardChordMode}
                       onChordModeChange={setKeyboardChordMode}
                       onStepSelection={handleKeyboardStepSelection}
-                      activeStaffLabel={
-                        navigableStaves.length > 1 ? activeStaffOption?.shortLabel : undefined
-                      }
-                      onSwitchStaff={
-                        navigableStaves.length > 1 ? () => handleSwitchStaff(1, true) : undefined
-                      }
                       onUndo={onUndo}
                       canUndo={canUndo ?? Boolean(onUndo)}
                     />
@@ -8681,7 +12615,7 @@ export function ScoreCanvas({
                     }}
                     activeVoice={activeVoice}
                     onVoiceChange={toolbarProps.onVoiceChange}
-                    onUndo={onUndo ? handleStylusUndo : undefined}
+                    onUndo={onUndo}
                     onRedo={onRedo}
                     canUndo={canUndo ?? Boolean(onUndo)}
                     canRedo={canRedo ?? Boolean(onRedo)}
@@ -8820,7 +12754,6 @@ export function ScoreCanvas({
                     </Button>
                   </Box>
                 )}
-                {renderPinnedQuickActions()}
                 <Box
                   ref={attachScrollContainer}
                   sx={{
@@ -9152,7 +13085,7 @@ export function ScoreCanvas({
                                   ? '0 0 0 1px rgba(51, 168, 84, 0.05), 0 12px 24px -10px rgba(0, 0, 0, 0.1)'
                                   : '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
                             position: 'relative',
-                            overflow: 'clip',
+                            overflow: 'hidden',
                           }}
                         >
                           {isEditMode && (
@@ -9194,7 +13127,6 @@ export function ScoreCanvas({
                           )}
 
                           <div
-                            ref={stripContentWrapperRef}
                             onMouseLeave={() => {
                               setHoveredMeasure(null);
                               setDragStart(null);
@@ -9268,18 +13200,6 @@ export function ScoreCanvas({
                               tiles={tilesByPage[0]}
                               zoomLevel={zoomLevel}
                               scaleWithCssTransform={false}
-                            />
-
-                            <StripStickyHeader
-                              score={viewScore}
-                              layout={layout}
-                              layoutConfig={layoutConfig}
-                              theme={theme || 'light'}
-                              zoomLevel={zoomLevel}
-                              scrollContainerRef={scrollContainerRef}
-                              contentWrapperRef={stripContentWrapperRef}
-                              musicFontReady={musicFontReady}
-                              onStickyWidthChange={handleStripStickyWidthChange}
                             />
 
                             {renderPageTouchAndPenOverlays(0, zoomLevel)}
@@ -9533,13 +13453,7 @@ export function ScoreCanvas({
                           .withDate(date)
                           .withCopyright(copyright)
                           .withGenre(genre as Genre);
-
-                        if (title !== score.title) {
-                          onUpdateTitle?.(title);
-                          if (window.parent !== window) {
-                            window.parent.postMessage({ type: 'SCORE_TITLE_CHANGED', title }, '*');
-                          }
-                        }
+                        if (title !== score.title) onUpdateTitle?.(title);
                         if (composer !== score.composer) onUpdateComposer?.(composer);
                         onUpdateScore?.(newScore);
                         setIsScoreInfoDialogOpen(false);
@@ -9624,22 +13538,6 @@ export function ScoreCanvas({
                             ]?.tempo?.text ?? score.tempoText)
                           : (score.measureMetadata[tempoDialogTarget as number]?.tempo?.text ?? '')
                       }
-                      currentHideMetronome={
-                        tempoDialogTarget === 'global'
-                          ? Boolean(
-                              score.measureMetadata[
-                                score.getMovementAt(
-                                  selection.length > 0
-                                    ? selection[0].measureIndex
-                                    : currentVisibleMeasure,
-                                )?.startMeasureIndex ?? 0
-                              ]?.tempo?.hideMetronome,
-                            )
-                          : Boolean(
-                              score.measureMetadata[tempoDialogTarget as number]?.tempo
-                                ?.hideMetronome,
-                            )
-                      }
                       showGradual={tempoDialogTarget !== 'global'}
                       currentGradual={
                         tempoDialogTarget === 'global'
@@ -9658,15 +13556,7 @@ export function ScoreCanvas({
                           : score.measureMetadata[tempoDialogTarget as number]?.tempo
                               ?.metricModulation
                       }
-                      onSave={(
-                        bpm,
-                        dur,
-                        dotted,
-                        gradual,
-                        text,
-                        metricModulation,
-                        hideMetronome,
-                      ) => {
+                      onSave={(bpm, dur, dotted, gradual, text, metricModulation) => {
                         if (onUpdateScore) {
                           if (tempoDialogTarget === 'global') {
                             const activeMeasure =
@@ -9683,7 +13573,6 @@ export function ScoreCanvas({
                                 dotCount: dotted ? 1 : 0,
                                 gradual,
                                 text: text || undefined,
-                                hideMetronome: hideMetronome || undefined,
                                 metricModulation,
                               };
                               const newScore = score.withMeasureMetadata(
@@ -9697,7 +13586,7 @@ export function ScoreCanvas({
                               let newScore = score.withTempo(bpm, dur, dotted ? 1 : 0, text ?? '');
                               const opening = score.measureMetadata[0]?.tempo;
 
-                              if (opening || metricModulation || hideMetronome) {
+                              if (opening || metricModulation) {
                                 newScore = newScore.withMeasureMetadata(0, {
                                   tempo: {
                                     ...opening,
@@ -9705,7 +13594,6 @@ export function ScoreCanvas({
                                     duration: dur,
                                     dotCount: dotted ? 1 : 0,
                                     text: text || undefined,
-                                    hideMetronome: hideMetronome || undefined,
                                     metricModulation,
                                   },
                                 });
@@ -9720,7 +13608,6 @@ export function ScoreCanvas({
                               dotCount: dotted ? 1 : 0,
                               gradual,
                               text: text || undefined,
-                              hideMetronome: hideMetronome || undefined,
                               metricModulation,
                             };
                             const newScore = score.withMeasureMetadata(
@@ -9763,14 +13650,6 @@ export function ScoreCanvas({
                     currentTimeSignature={currentTimeSignature}
                     showPickupToggle={selection.length === 0 || selection[0].measureIndex === 0}
                     currentIsPickup={score.measureMetadata[0]?.isPickup || false}
-                    currentPickupDurationQuarters={
-                      score.measureMetadata[0]?.isPickup
-                        ? score.parts[0]?.staves[0]?.measures[0]?.getTotalDuration(
-                            0,
-                            score.getTimeSignatureAt(0),
-                          )
-                        : undefined
-                    }
                     // Polymeter needs a part to give the meter to, and a second part for it
                     // to differ from.
                     partName={
@@ -9782,7 +13661,7 @@ export function ScoreCanvas({
                     scoreTimeSignature={score.getTimeSignatureAt(
                       selection.length > 0 ? selection[0].measureIndex : currentVisibleMeasure,
                     )}
-                    onSave={(timeSig, isPickup, partOnly, pickupDurationQuarters) => {
+                    onSave={(timeSig, isPickup, partOnly) => {
                       if (onUpdateScore) {
                         const activeMeasure =
                           selection.length > 0 ? selection[0].measureIndex : currentVisibleMeasure;
@@ -9816,11 +13695,7 @@ export function ScoreCanvas({
                           (selection.length === 0 || measureIndex === 0) &&
                           typeof isPickup === 'boolean'
                         ) {
-                          newScore = newScore.withPickupMeasure(
-                            measureIndex,
-                            isPickup,
-                            pickupDurationQuarters,
-                          );
+                          newScore = newScore.withMeasureMetadata(measureIndex, { isPickup });
                         }
 
                         onUpdateScore(newScore);
@@ -9950,12 +13825,6 @@ export function ScoreCanvas({
                         chordMode={keyboardChordMode}
                         onChordModeChange={setKeyboardChordMode}
                         onStepSelection={handleKeyboardStepSelection}
-                        activeStaffLabel={
-                          navigableStaves.length > 1 ? activeStaffOption?.shortLabel : undefined
-                        }
-                        onSwitchStaff={
-                          navigableStaves.length > 1 ? () => handleSwitchStaff(1, true) : undefined
-                        }
                         onUndo={onUndo}
                         canUndo={canUndo ?? Boolean(onUndo)}
                       />
@@ -10192,14 +14061,12 @@ export function ScoreCanvas({
                   borderColor: 'divider',
                 }}
               >
-                <Suspense fallback={null}>
-                  <UserGuideView
-                    language={language}
-                    variant="panel"
-                    onClose={() => setIsUserGuideOpen(false)}
-                    fullPageHref={userGuidePageUrl(language)}
-                  />
-                </Suspense>
+                <UserGuideView
+                  language={language}
+                  variant="panel"
+                  onClose={() => setIsUserGuideOpen(false)}
+                  fullPageHref={userGuidePageUrl(language)}
+                />
               </Paper>
             )}
 
@@ -10214,12 +14081,6 @@ export function ScoreCanvas({
               currentBar={
                 printedBarIndex.byIndex.get(selection[0]?.measureIndex ?? currentVisibleMeasure) ??
                 1
-              }
-              staves={navigableStaves}
-              currentStaffKey={
-                activeStaffOption
-                  ? `${activeStaffOption.partIndex}:${activeStaffOption.staffIndex}`
-                  : undefined
               }
             />
             {quickEntryMode !== null && (
@@ -10389,8 +14250,6 @@ export function ScoreCanvas({
                 color: 'primary.main',
                 zIndex: 4000,
                 flexDirection: 'column',
-                justifyContent: 'flex-start',
-                pt: { xs: '120px', md: '180px' },
                 gap: 2,
                 backgroundColor: (theme) =>
                   theme.palette.mode === 'dark'
@@ -10792,12 +14651,7 @@ export function ScoreCanvas({
 
               <Box sx={{ bgcolor: 'rgba(0,0,0,0.03)', p: 2, borderRadius: 3, textAlign: 'center' }}>
                 <Typography variant="body2" color="text.secondary">
-                  {pickPlural(
-                    language,
-                    learningStats.total,
-                    t.practiceResultHitsOne,
-                    t.practiceResultHits,
-                  )
+                  {t.practiceResultHits
                     .replace('{hits}', String(learningStats.hits))
                     .replace('{total}', String(learningStats.total))}{' '}
                   {learningStats.accuracy > 90

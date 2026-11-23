@@ -121,7 +121,6 @@ interface InfoFieldProps {
   multiline?: boolean;
   rows?: number;
   emphasized?: boolean;
-  autoFocus?: boolean;
 }
 
 function InfoField({
@@ -133,13 +132,11 @@ function InfoField({
   multiline,
   rows,
   emphasized,
-  autoFocus,
 }: InfoFieldProps) {
   return (
     <TextField
       fullWidth
       size="small"
-      autoFocus={autoFocus}
       label={label}
       value={value}
       onChange={(e) => onChange(e.target.value)}
@@ -426,7 +423,6 @@ export const ScoreInfoDialog: React.FC<ScoreInfoDialogProps> = ({
               onChange={setTitle}
               icon={<TitleIcon />}
               emphasized
-              autoFocus
             />
             <InfoField
               label={t.subtitle}

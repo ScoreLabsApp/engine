@@ -15,7 +15,6 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { Score, ScoreView } from '../../models/Score';
 import { useTranslation } from '../contexts/LanguageContext';
-import { pickPlural } from '../i18n/plural';
 import { viewDisplayName } from '../utils/viewNames';
 import { BaseDialog } from './BaseDialog';
 
@@ -44,7 +43,7 @@ export function ScoreViewsDialog({
   onSaveGroups,
   onSelectView,
 }: ScoreViewsDialogProps) {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
   const [groups, setGroups] = useState<ScoreView[]>([]);
   const [removedIds, setRemovedIds] = useState<string[]>([]);
 
@@ -182,12 +181,10 @@ export function ScoreViewsDialog({
               />
               <Chip
                 size="small"
-                label={pickPlural(
-                  language,
-                  group.partIds?.length ?? 0,
-                  t.partsInGroupOne,
-                  t.partsInGroup,
-                ).replace('{{count}}', String(group.partIds?.length ?? 0))}
+                label={(t.partsInGroup || '{{count}} instruments').replace(
+                  '{{count}}',
+                  String(group.partIds?.length ?? 0),
+                )}
                 sx={{ fontSize: '0.7rem' }}
               />
               <Button

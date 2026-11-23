@@ -3,9 +3,9 @@ import * as Tone from 'tone';
 
 import { Metronome } from '../../audio/Metronome';
 import { CapturedAudio, PitchDetector } from '../../audio/PitchDetector';
-import { runHumTranscriptionInWorker } from '../../audio/transcribe/transcribeAudioFileInBrowser';
 import { Score } from '../../models/Score';
 import { trackNoteEntry, trackViewerEvent } from '../services/analytics';
+import { transcribeHumBufferIntoScore } from '../utils/audioTranscribe/audioScoreBuilder';
 import { HumNoteSegmenter } from '../utils/humSegmenter';
 import {
   applyHumTranscriptionToScore,
@@ -86,12 +86,6 @@ export interface UseHumTranscribeOptions {
   playbackSpeed: number;
   /** When present, every take is captured and uploaded as training data. */
   trainingUploader?: HumTrainingUploader;
-  /**
-   * Whether to automatically slow the recording click to 60 BPM when the score is faster.
-   * Defaults to `true` (editor behavior); pass `false` when the caller provides an explicit
-   * recording tempo slider (e.g. phone `HumIdeaDialog`).
-   */
-  defaultSlowRecording?: boolean;
 }
 
 export function useHumTranscribe({
@@ -99,7 +93,6 @@ export function useHumTranscribe({
   onUpdateScore,
   playbackSpeed,
   trainingUploader,
-  defaultSlowRecording = true,
 }: UseHumTranscribeOptions) {
   const captureAudio = DEBUG_CAPTURE_FLAG || !!trainingUploader;
   const uploaderRef = useRef(trainingUploader);
@@ -116,7 +109,7 @@ export function useHumTranscribe({
   const [selectedStartMeasure, setSelectedStartMeasure] = useState<number | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
   const [micError, setMicError] = useState<HumMicError | null>(null);
-  const [slowRecording, setSlowRecording] = useState(defaultSlowRecording && canSlowDown);
+  const [slowRecording, setSlowRecording] = useState(canSlowDown);
   const [freeTempo, setFreeTempo] = useState(false);
   const [currentPitchMidi, setCurrentPitchMidi] = useState<number | null>(null);
   const [currentCents, setCurrentCents] = useState<number | null>(null);
@@ -201,7 +194,7 @@ export function useHumTranscribe({
     if (target && onUpdateScore) {
       if (capturedPcm && capturedPcm.samples.length >= Math.round(capturedPcm.sampleRate * 0.12)) {
         try {
-          const unified = await runHumTranscriptionInWorker(
+          const unified = await transcribeHumBufferIntoScore(
             score,
             target,
             capturedPcm.samples,
@@ -480,7 +473,7 @@ export function useHumTranscribe({
     }
 
     setStatus('count-in');
-    metronomeRef.current = new Metronome({ sound: 'click' });
+    metronomeRef.current = new Metronome({ accentNote: 'C3', beatNote: 'G2' });
     metronomeRef.current.start({
       beatMs,
       beatsPerMeasure,
@@ -501,12 +494,12 @@ export function useHumTranscribe({
   const openDialog = useCallback(
     (startMeasure: number | null = null) => {
       setSelectedStartMeasure(startMeasure);
-      setSlowRecording(defaultSlowRecording && canSlowDown);
+      setSlowRecording(canSlowDown);
       setIsDialogOpen(true);
       setStatus('dialog-open');
       setLastError(null);
     },
-    [canSlowDown, defaultSlowRecording],
+    [canSlowDown],
   );
 
   const closeDialog = useCallback(() => {

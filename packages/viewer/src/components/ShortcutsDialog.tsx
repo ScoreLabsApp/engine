@@ -34,7 +34,6 @@ import {
   formatKeyString,
   useShortcuts,
 } from '../contexts/ShortcutsContext';
-import { pickPlural } from '../i18n/plural';
 import type { ViewerTranslationKey } from '../i18n/translations';
 import { BaseDialog } from './BaseDialog';
 
@@ -58,8 +57,6 @@ const CATEGORY_SECTIONS: { category: ShortcutCategory; titleKey: TKey; rows: Row
     category: 'durations',
     titleKey: 'sectionNoteDurations',
     rows: [
-      { actionValue: 'longa', labelKey: 'longa' },
-      { actionValue: 'breve', labelKey: 'breve' },
       { actionValue: 'whole', labelKey: 'scWholeNote' },
       { actionValue: 'half', labelKey: 'scHalfNote' },
       { actionValue: 'quarter', labelKey: 'scQuarterNote' },
@@ -131,8 +128,6 @@ const CATEGORY_SECTIONS: { category: ShortcutCategory; titleKey: TKey; rows: Row
       { actionValue: 'repeat-selection', labelKey: 'scRepeatSelection' },
       { actionValue: 'slur', labelKey: 'scSlur' },
       { actionValue: 'tie', labelKey: 'scTie' },
-      { actionValue: 'flip', labelKey: 'scFlipDirection' },
-      { actionValue: 'toggle-repitch', labelKey: 'scRepitchMode' },
       { actionValue: 'duration-up', labelKey: 'scDoubleDuration' },
       { actionValue: 'duration-down', labelKey: 'scHalveDuration' },
       { actionValue: 'system-break', labelKey: 'scSystemBreak' },
@@ -191,7 +186,7 @@ const FIXED_BINDINGS: [string, TKey][] = [
 const ALL_SECTION_KEYS = ['fixed', ...CATEGORY_SECTIONS.map((s) => s.category)];
 
 export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
   const { activeProfile, setPreset, updateKeybinding, getShortcutFor } = useShortcuts();
   const [editing, setEditing] = useState<{
     category: ShortcutCategory;
@@ -458,12 +453,7 @@ export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
             </Typography>
             <Chip
               size="small"
-              label={pickPlural(
-                language,
-                rows.length,
-                t.shortcutsCountOne,
-                t.shortcutsCount,
-              ).replace('{count}', String(rows.length))}
+              label={t.shortcutsCount.replace('{count}', String(rows.length))}
               sx={{ ml: 'auto', mr: 1, fontWeight: 500, fontSize: '0.75rem', height: 22 }}
             />
           </AccordionSummary>
@@ -519,7 +509,7 @@ export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
                                 opacity: currentKey ? 1 : 0.6,
                               }}
                             >
-                              {currentKey ? formatKeyString(currentKey) : t.shortcutUnassigned}
+                              {currentKey ? formatKeyString(currentKey) : 'Unassigned'}
                             </Button>
                           )}
                         </TableCell>

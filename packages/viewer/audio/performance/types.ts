@@ -69,8 +69,6 @@ export interface PerformanceEvent {
   drum?: string;
   /** Damp the note hard at its end rather than letting it ring (palm mute, staccatissimo). */
   choke?: boolean;
-  /** Optional physical articulation hint for multi-articulation sample banks (e.g. Studio HD). */
-  articulation?: 'sustain' | 'staccato' | 'pizzicato' | 'tremolo' | 'muted';
 }
 
 /**

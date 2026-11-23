@@ -1,17 +1,8 @@
-import {
-  AdjustmentsHorizontalIcon,
-  ArrowPathIcon,
-  BookOpenIcon,
-  CheckIcon,
-  EyeSlashIcon,
-  StarIcon,
-} from '@heroicons/react/24/outline';
-import { StarIcon as StarSolidIcon } from '@heroicons/react/24/solid';
-import { Box, Button, ButtonBase, Theme, Tooltip, Typography } from '@mui/material';
+import { BookOpenIcon } from '@heroicons/react/24/outline';
+import { Box, ButtonBase, Theme, Tooltip, Typography } from '@mui/material';
 import React from 'react';
 
-import { type ShortcutProfile } from '../../contexts/ShortcutsContext';
-import { trackEditorAction, trackViewerEvent } from '../../services/analytics';
+import { trackEditorAction } from '../../services/analytics';
 import { NoteInputToolbarProps } from './NoteInputToolbarProps';
 import { PaletteMenuRow, PaletteSectionLabel, PaletteToggleButton } from './PaletteButtons';
 import { PALETTE_SUBMENUS } from './PaletteConfig';
@@ -57,22 +48,6 @@ export interface PalettePanelProps {
    * locked item that only wore a badge could still be clicked.
    */
   onPremiumAction?: (action: () => void, feature: string) => void;
-  /** IDs of palette buttons the user chose to hide (persisted in localStorage). */
-  hiddenItemIds?: ReadonlySet<string>;
-  /** Ordered IDs of palette buttons the user pinned to Favorites (persisted in localStorage). */
-  pinnedItemIds?: readonly string[];
-  /** Active shortcut profile so button tooltips reflect the chosen preset (e.g. MuseScore). */
-  activeProfile?: ShortcutProfile;
-  /** Inline customize mode: show every item and let clicks toggle visibility. */
-  isCustomizing?: boolean;
-  /** Toggle inline customize mode on or off. */
-  onToggleCustomize?: () => void;
-  /** Toggle visibility of a single palette item by ID. */
-  onToggleHideItem?: (id: string) => void;
-  /** Toggle whether a single palette item is pinned to Favorites. */
-  onTogglePinItem?: (id: string) => void;
-  /** Restore the given hidden item IDs (typically all hidden items in this tab). */
-  onResetHidden?: (ids: string[]) => void;
 }
 
 /** The grid's outer corner radius, px. */
@@ -134,93 +109,56 @@ const ColorSwatches: React.FC<{
   premiumDot: (id: string) => boolean;
   size: number;
   tab: string;
-  isCustomizing?: boolean;
-  hiddenItemIds?: ReadonlySet<string>;
-  onToggleHideItem?: (id: string) => void;
-  hideLabel?: string;
-  showLabel?: string;
-}> = ({
-  items,
-  premiumDot,
-  size,
-  tab,
-  isCustomizing = false,
-  hiddenItemIds,
-  onToggleHideItem,
-  hideLabel = 'Hide',
-  showLabel = 'Show',
-}) => (
+}> = ({ items, premiumDot, size, tab }) => (
   <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-    {items.map((item) => {
-      const isHidden = isCustomizing && !!hiddenItemIds?.has(item.id);
-      const tooltipTitle = isCustomizing
-        ? `${item.title} — ${isHidden ? showLabel : hideLabel}`
-        : item.title;
-
-      const handleActivate = (e?: React.MouseEvent<HTMLElement>) => {
-        if (isCustomizing) {
-          onToggleHideItem?.(item.id);
-          trackViewerEvent('palette_button_visibility_toggle', {
-            item_id: item.id,
-            hidden: !isHidden,
-            palette_tab: tab,
-          });
-          return;
-        }
-        trackEditorAction(item.id, 'palette', { palette_tab: tab });
-        item.action(e);
-      };
-      return (
-        <Tooltip key={item.id} title={tooltipTitle}>
-          <Box
-            role="button"
-            tabIndex={0}
-            aria-label={tooltipTitle}
-            aria-pressed={isCustomizing ? !isHidden : undefined}
-            data-analytics-label={item.id}
-            onClick={(e) => handleActivate(e)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                handleActivate();
-              }
-            }}
-            sx={{
-              width: size,
-              height: size,
-              bgcolor: item.value as string,
-              borderRadius: '3px',
-              cursor: 'pointer',
-              position: 'relative',
-              opacity: isHidden ? 0.28 : 1,
-              border: isHidden
-                ? '1.5px dashed rgba(0,0,0,0.45)'
-                : item.selected && !isCustomizing
-                  ? '2px solid rgba(0,0,0,0.5)'
-                  : '1px solid rgba(0,0,0,0.15)',
-              transition: 'transform 0.1s ease, opacity 0.15s ease',
-              '&:hover': { opacity: isHidden ? 0.55 : 0.85, transform: 'scale(1.12)' },
-              '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
-            }}
-          >
-            {!isCustomizing && premiumDot(item.id) && (
-              <Box
-                sx={{
-                  position: 'absolute',
-                  top: -1,
-                  right: -1,
-                  width: 5,
-                  height: 5,
-                  bgcolor: '#f59e0b',
-                  borderRadius: '50%',
-                  border: '0.5px solid #fff',
-                }}
-              />
-            )}
-          </Box>
-        </Tooltip>
-      );
-    })}
+    {items.map((item) => (
+      <Tooltip key={item.id} title={item.title}>
+        <Box
+          role="button"
+          tabIndex={0}
+          aria-label={item.title}
+          data-analytics-label={item.id}
+          onClick={(e) => {
+            trackEditorAction(item.id, 'palette', { palette_tab: tab });
+            item.action(e);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              trackEditorAction(item.id, 'palette', { palette_tab: tab });
+              item.action();
+            }
+          }}
+          sx={{
+            width: size,
+            height: size,
+            bgcolor: item.value as string,
+            borderRadius: '3px',
+            cursor: 'pointer',
+            position: 'relative',
+            border: item.selected ? '2px solid rgba(0,0,0,0.5)' : '1px solid rgba(0,0,0,0.15)',
+            transition: 'transform 0.1s ease',
+            '&:hover': { opacity: 0.85, transform: 'scale(1.12)' },
+            '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
+          }}
+        >
+          {premiumDot(item.id) && (
+            <Box
+              sx={{
+                position: 'absolute',
+                top: -1,
+                right: -1,
+                width: 5,
+                height: 5,
+                bgcolor: '#f59e0b',
+                borderRadius: '50%',
+                border: '0.5px solid #fff',
+              }}
+            />
+          )}
+        </Box>
+      </Tooltip>
+    ))}
   </Box>
 );
 
@@ -321,284 +259,6 @@ const ShowAllHint: React.FC<ShowAllHintProps> = ({
   );
 };
 
-interface CustomizeBannerProps {
-  hint: string;
-  doneLabel: string;
-  resetLabel: string;
-  hiddenCount: number;
-  onDone: () => void;
-  onReset?: () => void;
-  layout?: 'column' | 'row';
-}
-
-const CustomizeBanner: React.FC<CustomizeBannerProps> = ({
-  hint,
-  doneLabel,
-  resetLabel,
-  hiddenCount,
-  onDone,
-  onReset,
-  layout = 'column',
-}) => {
-  if (layout === 'row') {
-    return (
-      <Box
-        sx={{
-          width: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 1,
-          px: 1,
-          py: 0.6,
-          borderRadius: '8px',
-          border: '1px solid',
-          borderColor: 'primary.main',
-          bgcolor: 'rgba(51, 168, 84, 0.08)',
-        }}
-      >
-        <Typography
-          variant="caption"
-          sx={{ fontSize: '0.7rem', fontWeight: 600, color: 'text.primary', lineHeight: 1.25 }}
-        >
-          {hint}
-        </Typography>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
-          {hiddenCount > 0 && onReset && (
-            <Button
-              size="small"
-              variant="text"
-              onClick={onReset}
-              data-analytics-label="palette_customize_reset"
-              startIcon={<HeroIcon icon={ArrowPathIcon} sx={{ fontSize: 13 }} />}
-              sx={{
-                minWidth: 0,
-                px: 0.75,
-                py: 0.25,
-                fontSize: '0.68rem',
-                fontWeight: 600,
-                textTransform: 'none',
-                color: 'text.secondary',
-              }}
-            >
-              {resetLabel}
-            </Button>
-          )}
-          <Button
-            size="small"
-            variant="contained"
-            disableElevation
-            onClick={onDone}
-            data-analytics-label="palette_customize_done"
-            startIcon={<HeroIcon icon={CheckIcon} sx={{ fontSize: 13 }} />}
-            sx={{
-              minWidth: 0,
-              px: 1,
-              py: 0.25,
-              fontSize: '0.68rem',
-              fontWeight: 700,
-              textTransform: 'none',
-              borderRadius: '6px',
-            }}
-          >
-            {doneLabel}
-          </Button>
-        </Box>
-      </Box>
-    );
-  }
-
-  return (
-    <Box
-      sx={{
-        position: 'sticky',
-        top: 0,
-        zIndex: 3,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 0.75,
-        p: 1,
-        borderRadius: '8px',
-        border: '1px solid',
-        borderColor: 'primary.main',
-        bgcolor: (theme: Theme) =>
-          theme.palette.mode === 'dark' ? 'rgba(51, 168, 84, 0.14)' : 'rgba(51, 168, 84, 0.08)',
-        backdropFilter: 'blur(6px)',
-      }}
-    >
-      <Typography
-        variant="caption"
-        sx={{ fontSize: '0.7rem', fontWeight: 600, color: 'text.primary', lineHeight: 1.3 }}
-      >
-        {hint}
-      </Typography>
-      <Box
-        sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75 }}
-      >
-        {hiddenCount > 0 && onReset ? (
-          <Button
-            size="small"
-            variant="text"
-            onClick={onReset}
-            data-analytics-label="palette_customize_reset"
-            startIcon={<HeroIcon icon={ArrowPathIcon} sx={{ fontSize: 13 }} />}
-            sx={{
-              minWidth: 0,
-              px: 0.75,
-              py: 0.25,
-              fontSize: '0.7rem',
-              fontWeight: 600,
-              textTransform: 'none',
-              color: 'text.secondary',
-            }}
-          >
-            {resetLabel}
-          </Button>
-        ) : (
-          <Box />
-        )}
-        <Button
-          size="small"
-          variant="contained"
-          disableElevation
-          onClick={onDone}
-          data-analytics-label="palette_customize_done"
-          startIcon={<HeroIcon icon={CheckIcon} sx={{ fontSize: 13 }} />}
-          sx={{
-            minWidth: 0,
-            px: 1.25,
-            py: 0.3,
-            fontSize: '0.7rem',
-            fontWeight: 700,
-            textTransform: 'none',
-            borderRadius: '6px',
-          }}
-        >
-          {doneLabel}
-        </Button>
-      </Box>
-    </Box>
-  );
-};
-
-interface CustomizeHintProps {
-  label: string;
-  hiddenBadge?: string;
-  onClick: () => void;
-  layout?: 'column' | 'row';
-}
-
-const CustomizeHint: React.FC<CustomizeHintProps> = ({
-  label,
-  hiddenBadge,
-  onClick,
-  layout = 'column',
-}) => {
-  if (layout === 'row') {
-    return (
-      <Tooltip title={hiddenBadge ? `${label} (${hiddenBadge})` : label} arrow placement="bottom">
-        <ButtonBase
-          onClick={onClick}
-          aria-label={hiddenBadge ? `${label} (${hiddenBadge})` : label}
-          data-analytics-label="palette_customize_open"
-          sx={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 0.6,
-            height: 38,
-            px: 1.1,
-            borderRadius: '8px',
-            border: '1px solid',
-            borderColor: hiddenBadge ? 'primary.main' : 'divider',
-            bgcolor: (theme: Theme) =>
-              theme.palette.mode === 'dark' ? 'action.hover' : PALETTE_SUBTLE_BG,
-            color: hiddenBadge ? 'primary.main' : 'text.secondary',
-            flex: '0 0 auto',
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-            transition: 'all 0.15s ease-in-out',
-            '&:hover': {
-              borderColor: 'primary.main',
-              color: 'primary.main',
-              bgcolor: 'action.hover',
-            },
-          }}
-        >
-          <HeroIcon icon={AdjustmentsHorizontalIcon} sx={{ fontSize: 15 }} />
-          <Typography
-            variant="caption"
-            sx={{ fontSize: '0.7rem', fontWeight: 600, color: 'inherit', lineHeight: 1 }}
-          >
-            {hiddenBadge || label}
-          </Typography>
-        </ButtonBase>
-      </Tooltip>
-    );
-  }
-
-  return (
-    <ButtonBase
-      onClick={onClick}
-      data-analytics-label="palette_customize_open"
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 0.75,
-        width: '100%',
-        px: 1.1,
-        py: 0.85,
-        borderRadius: '8px',
-        border: '1px solid',
-        borderColor: hiddenBadge ? 'primary.main' : 'divider',
-        bgcolor: (theme: Theme) =>
-          theme.palette.mode === 'dark' ? 'action.hover' : PALETTE_SUBTLE_BG,
-        color: hiddenBadge ? 'primary.main' : 'text.secondary',
-        transition: 'all 0.15s ease-in-out',
-        '&:hover': {
-          borderColor: 'primary.main',
-          color: 'primary.main',
-          bgcolor: 'action.hover',
-        },
-      }}
-    >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
-        <HeroIcon icon={AdjustmentsHorizontalIcon} sx={{ fontSize: 15, flexShrink: 0 }} />
-        <Typography
-          variant="caption"
-          sx={{
-            fontSize: '0.72rem',
-            fontWeight: 700,
-            color: 'inherit',
-            lineHeight: 1.2,
-            textAlign: 'left',
-          }}
-        >
-          {label}
-        </Typography>
-      </Box>
-      {hiddenBadge && (
-        <Typography
-          variant="caption"
-          sx={{
-            fontSize: '0.65rem',
-            fontWeight: 700,
-            px: 0.65,
-            py: 0.15,
-            borderRadius: '999px',
-            bgcolor: 'rgba(51, 168, 84, 0.12)',
-            color: 'primary.main',
-            whiteSpace: 'nowrap',
-            flexShrink: 0,
-          }}
-        >
-          {hiddenBadge}
-        </Typography>
-      )}
-    </ButtonBase>
-  );
-};
-
 export const PalettePanel: React.FC<PalettePanelProps> = ({
   tab,
   layout,
@@ -609,69 +269,26 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
   isPremium,
   isFeaturePremium,
   onPremiumAction,
-  hiddenItemIds,
-  pinnedItemIds,
-  activeProfile,
-  isCustomizing = false,
-  onToggleCustomize,
-  onToggleHideItem,
-  onTogglePinItem,
-  onResetHidden,
 }) => {
   // Optional in embeds and in tests, so the resolver never indexes into
   // undefined.
   const t = translations ?? {};
   const submenus = PALETTE_SUBMENUS[tab] ?? [];
-  const pinnedSet = new Set(pinnedItemIds ?? []);
 
   const premiumDot = (id: string) => !isPremium && !!isFeaturePremium?.(id);
 
-  const applyPremiumGate = (items: ResolvedPaletteItem[]): ResolvedPaletteItem[] =>
-    items.map((item) =>
-      !isPremium && onPremiumAction && (item.isPremium || isFeaturePremium?.(item.id))
-        ? {
-            ...item,
-            action: (e?: React.MouseEvent<HTMLElement>) =>
-              onPremiumAction(() => item.action(e), item.title),
-          }
-        : item,
-    );
-
-  const allResolvedSections = submenus.map((submenu) => ({
-    submenu,
-    items: applyPremiumGate(
-      resolveSubmenuItems(submenu.items, props, { advancedPalette, t, activeProfile }),
-    ),
-  }));
-
-  const pinnedItems =
-    !isCustomizing && pinnedItemIds && pinnedItemIds.length > 0
-      ? applyPremiumGate(
-          resolveSubmenuItems([...pinnedItemIds], props, {
-            advancedPalette: true,
-            t,
-            activeProfile,
-          }),
-        )
-      : [];
-
-  const tabHiddenIds = hiddenItemIds
-    ? Array.from(
-        new Set(
-          allResolvedSections.flatMap(({ items }) =>
-            items.filter((item) => hiddenItemIds.has(item.id)).map((item) => item.id),
-          ),
-        ),
-      )
-    : [];
-
-  const sections = allResolvedSections
-    .map(({ submenu, items }) => ({
+  const sections = submenus
+    .map((submenu) => ({
       submenu,
-      items:
-        isCustomizing || !hiddenItemIds
-          ? items
-          : items.filter((item) => !hiddenItemIds.has(item.id)),
+      items: resolveSubmenuItems(submenu.items, props, { advancedPalette, t }).map((item) =>
+        !isPremium && onPremiumAction && (item.isPremium || isFeaturePremium?.(item.id))
+          ? {
+              ...item,
+              action: (e?: React.MouseEvent<HTMLElement>) =>
+                onPremiumAction(() => item.action(e), item.title),
+            }
+          : item,
+      ),
     }))
     .filter(({ submenu, items }) => items.length > 0 || !!submenu.control);
 
@@ -688,7 +305,7 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
     ) : null;
 
   const showAllHint =
-    !isCustomizing && !advancedPalette && onShowAll ? (
+    !advancedPalette && onShowAll ? (
       <ShowAllHint
         question={t.cantFindButton || "Can't find the button you're looking for?"}
         action={t.seeAllButtons || 'See all the buttons'}
@@ -697,260 +314,48 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
       />
     ) : null;
 
-  const hiddenBadge =
-    tabHiddenIds.length > 0
-      ? (t.hiddenButtonsCount || '{count} hidden').replace('{count}', String(tabHiddenIds.length))
-      : undefined;
-
-  const customizeBanner =
-    isCustomizing && onToggleCustomize ? (
-      <CustomizeBanner
-        hint={
-          onTogglePinItem
-            ? t.customizePaletteHintWithPin || 'Click to hide/show · ★ to pin to Favorites'
-            : t.customizePaletteHint || 'Click buttons to hide or show'
-        }
-        doneLabel={t.done || 'Done'}
-        resetLabel={t.reset || 'Reset'}
-        hiddenCount={tabHiddenIds.length}
-        onDone={onToggleCustomize}
-        onReset={
-          onResetHidden
-            ? () => {
-                onResetHidden(tabHiddenIds);
-                trackViewerEvent('palette_customize_reset', {
-                  palette_tab: tab,
-                  restored_count: tabHiddenIds.length,
-                });
-              }
-            : undefined
-        }
-        layout={layout}
-      />
-    ) : null;
-
-  const customizeHint =
-    !isCustomizing && onToggleCustomize ? (
-      <CustomizeHint
-        label={t.customizePaletteButtons || 'Customize buttons'}
-        hiddenBadge={hiddenBadge}
-        onClick={onToggleCustomize}
-        layout={layout}
-      />
-    ) : null;
-
   // Nothing to offer here, even with every button shown: no hint either, which on its own read
   // as a broken, empty palette (a read-only score's Score tab). When the full palette has
-  // buttons (or the user hid all buttons in this tab) the hints stay, since they are the way back.
+  // buttons the hint stays, since it is the way to them.
   const fullPaletteEmpty = submenus.every(
     (submenu) =>
       !submenu.control &&
       resolveSubmenuItems(submenu.items, props, { advancedPalette: true, t }).length === 0,
   );
-  if (sections.length === 0 && tabHiddenIds.length === 0 && fullPaletteEmpty) return null;
+  if (sections.length === 0 && fullPaletteEmpty) return null;
 
-  const hideLabel = t.hideButton || 'Hide';
-  const showLabel = t.showButton || 'Show';
-
-  const button = (item: ResolvedPaletteItem, sx: object) => {
-    const isHidden = isCustomizing && !!hiddenItemIds?.has(item.id);
-    const cellButton = (
-      <PaletteToggleButton
-        key={item.id}
-        value={(item.value as string) ?? item.id}
-        analyticsLabel={item.id}
-        selected={isCustomizing ? false : item.isStateful && item.selected}
-        disabled={isCustomizing ? false : item.disabled}
-        // Only `onClick` — ToggleButton fires both, so wiring `onChange` as well
-        // would apply every action twice.
-        onClick={(e) => {
-          if (isCustomizing) {
-            onToggleHideItem?.(item.id);
-            trackViewerEvent('palette_button_visibility_toggle', {
-              item_id: item.id,
-              hidden: !isHidden,
-              palette_tab: tab,
-            });
-            return;
-          }
-          trackEditorAction(item.id, 'palette', { palette_tab: tab });
-          item.action(e);
-        }}
-        // A disabled button explains itself instead of repeating its name.
-        title={
-          isCustomizing
-            ? `${item.title} — ${isHidden ? showLabel : hideLabel}`
-            : item.disabled && item.disabledReason
-              ? item.disabledReason
-              : item.title
-        }
-        shortcut={isCustomizing || item.disabled ? undefined : item.shortcut}
-        label={item.icon ? undefined : item.label}
-        icon={item.icon}
-        isPremium={
-          !isCustomizing && !isPremium && (!!item.isPremium || !!isFeaturePremium?.(item.id))
-        }
-        variant={layout === 'column' ? 'engraved' : undefined}
-        badgeInset
-        sx={
-          isHidden
-            ? {
-                ...sx,
-                opacity: 0.3,
-                filter: 'grayscale(1)',
-                bgcolor: (theme: Theme) =>
-                  theme.palette.mode === 'dark' ? 'action.hover' : PALETTE_SUBTLE_BG,
-              }
-            : sx
-        }
-      />
-    );
-
-    if (!isCustomizing) return cellButton;
-
-    const isPinned = pinnedSet.has(item.id);
-    const pinLabel = isPinned
-      ? t.unpinFavorite || 'Remove from Favorites'
-      : t.pinFavorite || 'Pin to Favorites';
-
-    return (
-      <Box
-        key={item.id}
-        sx={{
-          position: 'relative',
-          width: '100%',
-          height: '100%',
-          '&:hover .palette-pin-btn': { opacity: 1 },
-        }}
-      >
-        {cellButton}
-        {onTogglePinItem && (
-          <Tooltip title={pinLabel} placement="top">
-            <ButtonBase
-              className="palette-pin-btn"
-              aria-label={`${item.title} — ${pinLabel}`}
-              aria-pressed={isPinned}
-              data-analytics-label={`pin_${item.id}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onTogglePinItem(item.id);
-                trackViewerEvent('palette_button_pin_toggle', {
-                  item_id: item.id,
-                  pinned: !isPinned,
-                  palette_tab: tab,
-                });
-              }}
-              sx={{
-                position: 'absolute',
-                top: 1,
-                left: 1,
-                width: 15,
-                height: 15,
-                borderRadius: '4px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: isPinned ? '#f59e0b' : 'text.secondary',
-                opacity: isPinned ? 1 : 0.45,
-                bgcolor: (theme: Theme) =>
-                  theme.palette.mode === 'dark' ? 'rgba(15,23,42,0.75)' : 'rgba(255,255,255,0.85)',
-                transition: 'opacity 0.15s ease, transform 0.1s ease',
-                '&:hover': {
-                  color: '#f59e0b',
-                  transform: 'scale(1.15)',
-                },
-              }}
-            >
-              <HeroIcon icon={isPinned ? StarSolidIcon : StarIcon} sx={{ fontSize: 10 }} />
-            </ButtonBase>
-          </Tooltip>
-        )}
-        {isHidden && (
-          <Box
-            aria-hidden
-            sx={{
-              position: 'absolute',
-              top: 2,
-              right: 2,
-              pointerEvents: 'none',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'text.secondary',
-              opacity: 0.85,
-            }}
-          >
-            <HeroIcon icon={EyeSlashIcon} sx={{ fontSize: 10 }} />
-          </Box>
-        )}
-      </Box>
-    );
-  };
+  const button = (item: ResolvedPaletteItem, sx: object) => (
+    <PaletteToggleButton
+      key={item.id}
+      value={(item.value as string) ?? item.id}
+      analyticsLabel={item.id}
+      selected={item.isStateful && item.selected}
+      disabled={item.disabled}
+      // Only `onClick` — ToggleButton fires both, so wiring `onChange` as well
+      // would apply every action twice.
+      onClick={(e) => {
+        trackEditorAction(item.id, 'palette', { palette_tab: tab });
+        item.action(e);
+      }}
+      // A disabled button explains itself instead of repeating its name.
+      title={item.disabled && item.disabledReason ? item.disabledReason : item.title}
+      shortcut={item.disabled ? undefined : item.shortcut}
+      label={item.icon ? undefined : item.label}
+      icon={item.icon}
+      isPremium={!isPremium && (!!item.isPremium || !!isFeaturePremium?.(item.id))}
+      variant={layout === 'column' ? 'engraved' : undefined}
+      badgeInset
+      sx={sx}
+    />
+  );
 
   // ── Desktop sidebar ────────────────────────────────────────────────────────
   if (layout === 'column') {
-    const pinnedCols = 5;
     return (
       <Box
         data-analytics-context={`palette:${tab}`}
         sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
       >
-        {customizeBanner}
-        {pinnedItems.length > 0 && (
-          <Box>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.75, px: 0.25 }}>
-              <HeroIcon icon={StarSolidIcon} sx={{ fontSize: 11, color: '#f59e0b' }} />
-              <Typography
-                variant="caption"
-                sx={{
-                  fontSize: '0.65rem',
-                  fontWeight: 700,
-                  letterSpacing: '0.06em',
-                  lineHeight: 1.4,
-                  textTransform: 'uppercase',
-                  color: 'text.secondary',
-                }}
-              >
-                {t.favoritesSection || 'Favorites'}
-              </Typography>
-            </Box>
-            <Box
-              sx={{
-                ...gridSx,
-                gridTemplateColumns: `repeat(${Math.min(pinnedItems.length, pinnedCols)}, minmax(0, 1fr))`,
-              }}
-            >
-              {pinnedItems.map((item, i) => {
-                const radii = cornerRadii(
-                  i,
-                  pinnedItems.length,
-                  Math.min(pinnedItems.length, pinnedCols),
-                );
-                return button(item, {
-                  ...cellSx,
-                  borderRadius: radii.cell,
-                  '--ring-radius': radii.ring,
-                });
-              })}
-              {pinnedItems.length > pinnedCols &&
-                (() => {
-                  const missing = (pinnedCols - (pinnedItems.length % pinnedCols)) % pinnedCols;
-                  return missing > 0 ? (
-                    <Box
-                      aria-hidden
-                      sx={{
-                        bgcolor: (theme: Theme) =>
-                          theme.palette.mode === 'dark' ? 'action.hover' : PALETTE_SUBTLE_BG,
-                        height: 34,
-                        gridColumn: `span ${missing}`,
-                        borderBottomRightRadius: `${GRID_RADIUS - 1}px`,
-                      }}
-                    />
-                  ) : null;
-                })()}
-            </Box>
-          </Box>
-        )}
         {sections.map(({ submenu, items }) => {
           const label = t[submenu.labelKey] || submenu.labelKey;
           const desc = submenu.descKey ? t[submenu.descKey] : undefined;
@@ -970,79 +375,32 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
               )}
 
               {submenu.id === 'colors' ? (
-                <ColorSwatches
-                  items={items}
-                  premiumDot={premiumDot}
-                  size={24}
-                  tab={tab}
-                  isCustomizing={isCustomizing}
-                  hiddenItemIds={hiddenItemIds}
-                  onToggleHideItem={onToggleHideItem}
-                  hideLabel={hideLabel}
-                  showLabel={showLabel}
-                />
+                <ColorSwatches items={items} premiumDot={premiumDot} size={24} tab={tab} />
               ) : submenu.layout === 'list' ? (
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
                   {control(submenu)}
-                  {items.map((item) => {
-                    const isHidden = isCustomizing && !!hiddenItemIds?.has(item.id);
-                    return (
-                      <Box
-                        key={item.id}
-                        sx={{
-                          position: 'relative',
-                          opacity: isHidden ? 0.42 : 1,
-                          transition: 'opacity 0.15s ease',
-                        }}
-                      >
-                        <PaletteMenuRow
-                          analyticsLabel={item.id}
-                          label={item.title}
-                          description={
-                            (item.descKey ? t[item.descKey as string] : undefined) ||
-                            t[`${item.id}Desc`] ||
-                            item.desc ||
-                            ''
-                          }
-                          icon={item.icon ?? <Box sx={{ fontSize: 15 }}>{item.label}</Box>}
-                          onClick={(e) => {
-                            if (isCustomizing) {
-                              onToggleHideItem?.(item.id);
-                              trackViewerEvent('palette_button_visibility_toggle', {
-                                item_id: item.id,
-                                hidden: !isHidden,
-                                palette_tab: tab,
-                              });
-                              return;
-                            }
-                            trackEditorAction(item.id, 'palette', { palette_tab: tab });
-                            item.action(e as React.MouseEvent<HTMLElement>);
-                          }}
-                          selected={isCustomizing ? false : item.isStateful && item.selected}
-                          accent="slate"
-                          isPremium={!isCustomizing && !isPremium && !!item.isPremium}
-                          isToggle={!isCustomizing && item.isToggle}
-                        />
-                        {isHidden && (
-                          <Box
-                            aria-hidden
-                            sx={{
-                              position: 'absolute',
-                              top: '50%',
-                              right: 10,
-                              transform: 'translateY(-50%)',
-                              pointerEvents: 'none',
-                              color: 'text.secondary',
-                              display: 'flex',
-                              alignItems: 'center',
-                            }}
-                          >
-                            <HeroIcon icon={EyeSlashIcon} sx={{ fontSize: 15 }} />
-                          </Box>
-                        )}
-                      </Box>
-                    );
-                  })}
+                  {items.map((item) => (
+                    <PaletteMenuRow
+                      key={item.id}
+                      analyticsLabel={item.id}
+                      label={item.title}
+                      description={
+                        (item.descKey ? t[item.descKey as string] : undefined) ||
+                        t[`${item.id}Desc`] ||
+                        item.desc ||
+                        ''
+                      }
+                      icon={item.icon ?? <Box sx={{ fontSize: 15 }}>{item.label}</Box>}
+                      onClick={(e) => {
+                        trackEditorAction(item.id, 'palette', { palette_tab: tab });
+                        item.action(e as React.MouseEvent<HTMLElement>);
+                      }}
+                      selected={item.isStateful && item.selected}
+                      accent="slate"
+                      isPremium={!isPremium && !!item.isPremium}
+                      isToggle={item.isToggle}
+                    />
+                  ))}
                 </Box>
               ) : (
                 <Box
@@ -1084,7 +442,6 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
           );
         })}
         {showAllHint}
-        {customizeHint}
       </Box>
     );
   }
@@ -1106,7 +463,6 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
         width: '100%',
       }}
     >
-      {customizeBanner}
       {sections.map(({ submenu, items }) => (
         <Box
           key={submenu.id}
@@ -1127,17 +483,7 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
         >
           {submenu.id === 'colors' ? (
             <Box sx={{ p: 0.5 }}>
-              <ColorSwatches
-                items={items}
-                premiumDot={premiumDot}
-                size={26}
-                tab={tab}
-                isCustomizing={isCustomizing}
-                hiddenItemIds={hiddenItemIds}
-                onToggleHideItem={onToggleHideItem}
-                hideLabel={hideLabel}
-                showLabel={showLabel}
-              />
+              <ColorSwatches items={items} premiumDot={premiumDot} size={26} tab={tab} />
             </Box>
           ) : (
             <>
@@ -1176,7 +522,6 @@ export const PalettePanel: React.FC<PalettePanelProps> = ({
         </Box>
       ))}
       {showAllHint}
-      {customizeHint}
     </Box>
   );
 };

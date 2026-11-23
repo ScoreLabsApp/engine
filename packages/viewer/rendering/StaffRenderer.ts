@@ -1100,7 +1100,6 @@ export class StaffRenderer {
     dotCount: number = 0,
     gradual?: 'ritardando' | 'accelerando',
     metricModulation?: MetricModulation,
-    hideMetronome: boolean = false,
   ): number | undefined {
     if (gradual || metricModulation) return undefined;
 
@@ -1110,16 +1109,9 @@ export class StaffRenderer {
     const fontSize = this.config.tempoStyle.fontSize;
     const noteLs = Math.min(ls, fontSize * METRONOME_NOTE_SPACE_PER_PX);
     const isSuffix = text && text.trim().startsWith('-');
-    const textOnly = Boolean(hideMetronome && text && !isSuffix);
 
     this.ctx.save();
     this.ctx.font = `${this.config.tempoStyle.fontWeight} ${this.config.tempoStyle.fontStyle} ${fontSize}px ${fontFamily}`;
-    if (textOnly && text) {
-      const width = this.ctx.measureText(text).width;
-      this.ctx.restore();
-      return width;
-    }
-
     let width = text && !isSuffix ? this.ctx.measureText(text).width + ls * 0.8 : 0;
     width += noteLs * (dotCount > 0 ? 2.5 + dotCount * 0.6 : 2.5);
     width += this.ctx.measureText(`= ${bpm}`).width;
@@ -1150,8 +1142,6 @@ export class StaffRenderer {
      * The marking stacks above it rather than being drawn beside it at the same height.
      */
     ceilingY?: number,
-    /** When true (and `text` is present), draw only the tempo text without `♩ = BPM`. */
-    hideMetronome: boolean = false,
   ): number {
     const ls = this.config.staffLineSpacing;
     const middleY = layout.y;
@@ -1172,66 +1162,58 @@ export class StaffRenderer {
     this.ctx.font = `${this.config.tempoStyle.fontWeight} ${this.config.tempoStyle.fontStyle} ${fontSize}px ${fontFamily}`;
 
     const isSuffix = text && text.trim().startsWith('-');
-    const textOnly = Boolean(hideMetronome && text && !isSuffix);
 
     if (text && !isSuffix) {
       this.ctx.fillText(text, x, y);
-      x += this.ctx.measureText(text).width + (textOnly ? 0 : ls * 0.8);
+      x += this.ctx.measureText(text).width + ls * 0.8;
     }
 
-    let finalX = x;
+    // The note of a metronome mark is set at the size of the text beside it (Gould, tempo).
+    // Drawn in the staff's own space, as it was, its head was the size of a real notehead and
+    // its stem three and a half spaces tall beside numerals a third of that — it read as a
+    // stray note above the staff. `noteLs` is the staff space that note is drawn in.
     const noteLs = Math.min(ls, fontSize * METRONOME_NOTE_SPACE_PER_PX);
-    const stemHeight = textOnly ? 0 : noteLs * 3;
 
-    if (!textOnly) {
-      // The note of a metronome mark is set at the size of the text beside it (Gould, tempo).
-      // Drawn in the staff's own space, as it was, its head was the size of a real notehead and
-      // its stem three and a half spaces tall beside numerals a third of that — it read as a
-      // stray note above the staff. `noteLs` is the staff space that note is drawn in.
-      drawNotehead(this.ctx, x + noteLs, y, duration, noteLs * 1.1, this.fgColor);
+    drawNotehead(this.ctx, x + noteLs, y, duration, noteLs * 1.1, this.fgColor);
 
-      // Draw stem strictly vertical
-      const stemX = x + noteLs + noteLs * 0.61; // Right side of notehead
+    // Draw stem strictly vertical
+    const stemHeight = noteLs * 3;
+    const stemX = x + noteLs + noteLs * 0.61; // Right side of notehead
 
-      if (
-        duration !== Duration.Whole &&
-        duration !== Duration.Breve &&
-        duration !== Duration.Longa
-      ) {
-        this.ctx.beginPath();
-        this.ctx.moveTo(stemX, y);
-        this.ctx.lineTo(stemX, y - stemHeight);
-        this.ctx.lineWidth = Math.max(1, noteLs * 0.14);
-        this.ctx.stroke();
+    if (duration !== Duration.Whole && duration !== Duration.Breve && duration !== Duration.Longa) {
+      this.ctx.beginPath();
+      this.ctx.moveTo(stemX, y);
+      this.ctx.lineTo(stemX, y - stemHeight);
+      this.ctx.lineWidth = Math.max(1, noteLs * 0.14);
+      this.ctx.stroke();
 
-        // Draw flag if needed
-        if (duration === Duration.Eighth || duration === Duration.Sixteenth) {
-          drawFlag(this.ctx, stemX, y - stemHeight, 'up', duration, noteLs, this.fgColor);
-        }
+      // Draw flag if needed
+      if (duration === Duration.Eighth || duration === Duration.Sixteenth) {
+        drawFlag(this.ctx, stemX, y - stemHeight, 'up', duration, noteLs, this.fgColor);
       }
+    }
 
-      // Draw dot(s) if needed
-      const actualDotCount = dotCount || (isDotted ? 1 : 0);
+    // Draw dot(s) if needed
+    const actualDotCount = dotCount || (isDotted ? 1 : 0);
 
-      for (let i = 0; i < actualDotCount; i++) {
-        this.ctx.beginPath();
-        this.ctx.arc(x + noteLs * (2.2 + i * 0.4), y, noteLs * 0.15, 0, Math.PI * 2);
-        this.ctx.fill();
-      }
+    for (let i = 0; i < actualDotCount; i++) {
+      this.ctx.beginPath();
+      this.ctx.arc(x + noteLs * (2.2 + i * 0.4), y, noteLs * 0.15, 0, Math.PI * 2);
+      this.ctx.fill();
+    }
 
-      // Draw equals sign and bpm
-      // Offset X by notehead width + arbitrary spacing
-      const textX = x + noteLs * (actualDotCount > 0 ? 2.5 + actualDotCount * 0.6 : 2.5);
-      const bpmText = `= ${bpm}`;
-      this.ctx.fillText(bpmText, textX, y);
+    // Draw equals sign and bpm
+    // Offset X by notehead width + arbitrary spacing
+    const textX = x + noteLs * (actualDotCount > 0 ? 2.5 + actualDotCount * 0.6 : 2.5);
+    const bpmText = `= ${bpm}`;
+    this.ctx.fillText(bpmText, textX, y);
 
-      finalX = textX + this.ctx.measureText(bpmText).width;
+    let finalX = textX + this.ctx.measureText(bpmText).width;
 
-      if (text && isSuffix) {
-        finalX += ls * 0.3; // Small gap
-        this.ctx.fillText(text, finalX, y);
-        finalX += this.ctx.measureText(text).width;
-      }
+    if (text && isSuffix) {
+      finalX += ls * 0.3; // Small gap
+      this.ctx.fillText(text, finalX, y);
+      finalX += this.ctx.measureText(text).width;
     }
 
     // A metric modulation states an equivalence across the tempo change: the

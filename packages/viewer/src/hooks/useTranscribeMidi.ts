@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as Tone from 'tone';
 
 import { AudioPlayer } from '../../audio/AudioPlayer';
 import { Metronome } from '../../audio/Metronome';
-import { Pitch } from '../../models/Pitch';
 import { Score } from '../../models/Score';
 import { trackNoteEntry, trackViewerEvent } from '../services/analytics';
 import {
@@ -93,6 +93,8 @@ export function useTranscribeMidi({
   const selectedTargetRef = useRef<TranscribeStaffTarget | null>(null);
   const countInTimerRef = useRef<number | null>(null);
   const metronomeRef = useRef<Metronome | null>(null);
+  const previewSynthRef = useRef<Tone.PolySynth<Tone.Synth> | null>(null);
+  const playbackEngineRef = useRef<'synth' | 'samples' | null>(null);
   const mutedPartSettingsRef = useRef<Map<number, { volume: number; muted: boolean }>>(new Map());
   /**
    * `performance.now()` time the recording's first downbeat is heard: estimated
@@ -148,6 +150,17 @@ export function useTranscribeMidi({
     metronomeRef.current = null;
   }, []);
 
+  const stopPreviewSynth = useCallback(() => {
+    if (!previewSynthRef.current) return;
+    try {
+      previewSynthRef.current.releaseAll();
+      previewSynthRef.current.dispose();
+    } catch {
+      // ignore disposal errors
+    }
+    previewSynthRef.current = null;
+  }, []);
+
   const muteScorePlayback = useCallback(() => {
     if (!audioPlayer) return;
 
@@ -171,13 +184,19 @@ export function useTranscribeMidi({
     });
 
     mutedPartSettingsRef.current.clear();
+
+    if (playbackEngineRef.current) {
+      audioPlayer.setPlaybackEngine(playbackEngineRef.current);
+      playbackEngineRef.current = null;
+    }
   }, [audioPlayer]);
 
   const stopPlayback = useCallback(() => {
     audioPlayer?.stop();
     stopClickLoop();
+    stopPreviewSynth();
     cleanupTimers();
-  }, [audioPlayer, cleanupTimers, stopClickLoop]);
+  }, [audioPlayer, cleanupTimers, stopClickLoop, stopPreviewSynth]);
 
   const finalizeSession = useCallback(() => {
     const target = selectedTargetRef.current;
@@ -305,7 +324,13 @@ export function useTranscribeMidi({
     setRecordingEvents([]);
     eventIdRef.current = 0;
     stopPlayback();
+    playbackEngineRef.current = audioPlayer.getPlaybackEngine();
+    audioPlayer.setPlaybackEngine('synth');
     muteScorePlayback();
+    previewSynthRef.current = new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.01, decay: 0.6, sustain: 0.18, release: 1.6 },
+    }).toDestination();
     setStatus('count-in');
     setIsDialogOpen(false);
     trackViewerEvent('midi_transcribe_start', { start_measure: startMeasure });
@@ -379,40 +404,40 @@ export function useTranscribeMidi({
   // Notes are captured from the count-in on: a note played a hair before the
   // first downbeat is still the first note. The quantizer drops anything more
   // than half a beat early.
-  const handleNoteOn = useCallback(
-    (midi: number, velocity: number, timeStamp?: number) => {
-      if (!isCapturing()) return;
+  const handleNoteOn = useCallback((midi: number, velocity: number, timeStamp?: number) => {
+    if (!isCapturing()) return;
 
-      const startAt = eventTime(timeStamp);
-      const eventId = ++eventIdRef.current;
-      const stack = activeNotesRef.current.get(midi) || [];
-      stack.push({ eventId, midi, velocity, startAt });
-      activeNotesRef.current.set(midi, stack);
+    const startAt = eventTime(timeStamp);
+    const eventId = ++eventIdRef.current;
+    const stack = activeNotesRef.current.get(midi) || [];
+    stack.push({ eventId, midi, velocity, startAt });
+    activeNotesRef.current.set(midi, stack);
 
-      setRecordingEvents((current) =>
-        [
-          ...current,
-          {
-            id: eventId,
-            midi,
-            velocity,
-            startMs: startAt - (downbeatAtRef.current ?? startAt),
-            active: true,
-          },
-        ].slice(-12),
+    setRecordingEvents((current) =>
+      [
+        ...current,
+        {
+          id: eventId,
+          midi,
+          velocity,
+          startMs: startAt - (downbeatAtRef.current ?? startAt),
+          active: true,
+        },
+      ].slice(-12),
+    );
+
+    const synth = previewSynthRef.current;
+
+    if (synth) {
+      const freq = Tone.Frequency(midi, 'midi').toFrequency();
+      synth.triggerAttackRelease(
+        freq,
+        0.18,
+        Tone.now(),
+        Math.max(0.1, Math.min(1, velocity / 127)),
       );
-
-      if (audioPlayer) {
-        const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-        const pitch = Pitch.fromNoteName(
-          noteNames[((midi % 12) + 12) % 12],
-          Math.floor(midi / 12) - 1,
-        );
-        void audioPlayer.playPitch(pitch, 220);
-      }
-    },
-    [audioPlayer],
-  );
+    }
+  }, []);
 
   const handleNoteOff = useCallback((midi: number, timeStamp?: number) => {
     if (!isCapturing()) return;

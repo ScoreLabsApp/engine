@@ -18,8 +18,6 @@
   "soloModel": {
     "url": "/models/audio_amt/solo_hcqt.onnx",
     "calibratorUrl": "/models/audio_amt/solo_calib.onnx",
-    "vocalCalibratorUrl": "/models/audio_amt/vocal_calib.onnx",
-    "swiftF0Url": "/models/audio_amt/swift_f0.onnx",
     "sampleRate": 22050,
     "windowSamples": 43844,
     "hopFrames": 172,

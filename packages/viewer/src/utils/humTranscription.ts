@@ -20,12 +20,9 @@
 import { Measure } from '../../models/Measure';
 import { Note } from '../../models/Note';
 import { NoteSet } from '../../models/NoteSet';
-import { Part } from '../../models/Part';
 import { Pitch } from '../../models/Pitch';
 import { Score } from '../../models/Score';
-import { Staff } from '../../models/Staff';
 import { KeySignature, decomposeDuration } from '../../models/types';
-import { estimateKeyFifths } from './audioTranscribe/keyAndSpelling';
 import { spellMidiInKey } from './humToScoreUtils';
 import {
   RecordedMidiNote,
@@ -182,38 +179,6 @@ export function estimateTakeOffsetMs(notes: RecordedMidiNote[], quarterMs: numbe
 }
 
 /**
- * Metric-gravity snap: when a fine grid (16th/32nd) is active, human vocal jitter
- * of ~70–90ms easily nudges a beat-aligned note onto an adjacent 16th. Comparing
- * nearby grid slots with a mild bonus for stronger metric beats pulls jittery beat
- * onsets back onto the beat while preserving genuine 16th/32nd rhythms.
- */
-function snapOnsetWithMetricGravity(rawQuarters: number, gridQuarters: number): number {
-  const nearest = Math.round(rawQuarters / gridQuarters) * gridQuarters;
-  if (gridQuarters >= 0.5 - EPSILON) return Math.max(0, nearest);
-
-  let bestPos = Math.max(0, nearest);
-  let bestScore = Infinity;
-
-  for (let k = -1; k <= 1; k++) {
-    const cand = nearest + k * gridQuarters;
-    if (cand < -EPSILON) continue;
-    const clamped = Math.max(0, cand);
-    const err = Math.abs(rawQuarters - clamped);
-    const w = metricWeight(clamped);
-    // Mild gravity toward quarter/half/whole beats (0.06q) and eighth beats (0.025q).
-    const bonus = w >= 1 - EPSILON ? 0.06 : w >= 0.5 - EPSILON ? 0.025 : 0;
-    const score = err - bonus;
-
-    if (score < bestScore - EPSILON) {
-      bestScore = score;
-      bestPos = clamped;
-    }
-  }
-
-  return bestPos;
-}
-
-/**
  * Snap recorded notes onto the grid, drop notes that collapse onto an occupied
  * slot, clip monophonic overlaps, then remove breaths: a silence of up to
  * `2 * grid` before the first note or between two notes is treated as imprecise
@@ -234,8 +199,7 @@ export function snapHumNotesToGrid(
   const snapped = [...notes]
     .sort((a, b) => a.startMs - b.startMs)
     .map((note) => {
-      const rawOnsetQ = Math.max(0, note.startMs - offsetMs) / quarterMs;
-      const onset = snapOnsetWithMetricGravity(rawOnsetQ, gridQuarters);
+      const onset = snap(Math.max(0, note.startMs - offsetMs) / quarterMs);
       const end = snap(Math.max(0, note.endMs - offsetMs) / quarterMs);
       return { midi: note.midi, onset, duration: Math.max(gridQuarters, end - onset) };
     });
@@ -275,25 +239,12 @@ export function snapHumNotesToGrid(
   // click, the onsets are what lands on the beat and the releases are what wander,
   // so the earlier note normally just held on to the next onset. Only when the
   // later note sits off the beat and closing the gap from its side puts it on a
-  // stronger one did it come in late: then pull it earlier. If a subsequent note
-  // recovers back onto a strong click beat on its own, drop `carry` so one late
-  // breath never permanently shifts the rest of the song off the barlines.
+  // stronger one did it come in late: then pull it (and everything after it)
+  // earlier instead.
   let carry = 0;
 
   for (let i = 1; i < merged.length; i++) {
-    if (carry > EPSILON) {
-      const shiftedOnset = merged[i].onset - carry;
-      const unshiftedWeight = metricWeight(merged[i].onset);
-      const shiftedWeight = metricWeight(shiftedOnset);
-
-      if (unshiftedWeight >= 0.5 - EPSILON && unshiftedWeight > shiftedWeight + EPSILON) {
-        // Singer recovered onto the click beat — absorb the carry into the previous note's duration.
-        carry = 0;
-      } else {
-        merged[i].onset = shiftedOnset;
-      }
-    }
-
+    merged[i].onset -= carry;
     const gap = merged[i].onset - (merged[i - 1].onset + merged[i - 1].duration);
 
     if (gap > EPSILON && gap <= breathMax) {
@@ -472,119 +423,4 @@ export function applyHumTranscriptionToScore(
   }
 
   return score.replaceStaff(target.partIndex, target.staffIndex, staff.withMeasures(newMeasures));
-}
-
-export interface PolishedHumScoreResult {
-  score: Score;
-  keyFifths: number;
-  noteCount: number;
-  measureCount: number;
-  medianMidi: number | null;
-}
-
-/**
- * Post-processes a newly recorded phone Hum Idea score:
- *  1. Trims trailing all-rest measures past the last sounding bar (keeping at least 1 bar).
- *  2. Estimates the musical key signature (when >= 4 notes) and re-spells every pitch in that key.
- *  3. Returns summary stats (`keyFifths`, `noteCount`, `measureCount`, `medianMidi`) for preview UI.
- */
-export function polishHumIdeaScore(
-  score: Score,
-  options: { autoKey?: boolean; trimTrailingEmptyBars?: boolean } = {},
-): PolishedHumScoreResult {
-  const autoKey = options.autoKey ?? true;
-  const trimTrailing = options.trimTrailingEmptyBars ?? true;
-
-  const keyInput: Array<{ midi: number; onsetQuarter: number; durationQuarter: number }> = [];
-  const midis: number[] = [];
-  let lastSoundingMeasure = 0;
-
-  for (const part of score.parts) {
-    for (const staff of part.staves) {
-      let barStartQ = 0;
-
-      staff.measures.forEach((measure, mIdx) => {
-        let hasSound = false;
-        const ts = score.getTimeSignatureAt(mIdx);
-        const barLenQ = ts.beats * (4 / ts.beatType);
-
-        for (const voice of measure.voices) {
-          let cursor = 0;
-
-          for (const ns of voice) {
-            const first = ns.notes[0];
-            if (!first) continue;
-            const durQ = first.getDurationValue();
-
-            for (const n of ns.notes) {
-              if (!n.isRest && n.pitch) {
-                hasSound = true;
-                midis.push(n.pitch.midiNumber);
-                keyInput.push({
-                  midi: n.pitch.midiNumber,
-                  onsetQuarter: barStartQ + cursor,
-                  durationQuarter: durQ,
-                });
-              }
-            }
-            cursor += durQ;
-          }
-        }
-
-        if (hasSound && mIdx > lastSoundingMeasure) {
-          lastSoundingMeasure = mIdx;
-        }
-        barStartQ += barLenQ;
-      });
-    }
-  }
-
-  const keyFifths =
-    autoKey && keyInput.length >= 4
-      ? estimateKeyFifths(keyInput).fifths
-      : score.keySignature.fifths;
-  const targetMeasureCount = trimTrailing
-    ? lastSoundingMeasure + 1
-    : (score.parts[0]?.staves[0]?.measures.length ?? 1);
-
-  const newParts = score.parts.map((part) => {
-    const newStaves = part.staves.map((staff) => {
-      const sliced = trimTrailing
-        ? staff.measures.slice(0, Math.max(1, targetMeasureCount))
-        : staff.measures;
-      const respelled = sliced.map((measure) => {
-        const nextVoices = measure.voices.map((voice) =>
-          voice.map((ns) => {
-            const nextNotes = ns.notes.map((n) => {
-              if (n.isRest || !n.pitch) return n;
-              const { step, alter, octave } = spellMidiInKey(n.pitch.midiNumber, keyFifths);
-              return n.withPitch(new Pitch(n.pitch.midiNumber, step, alter, octave));
-            });
-            return new NoteSet(nextNotes);
-          }),
-        );
-        return measure.withVoices(nextVoices).withKeySignature({ fifths: keyFifths });
-      });
-      return new Staff(staff.clef, respelled);
-    });
-    return new Part(part.name, newStaves, part.abbreviation, part.instrument);
-  });
-
-  midis.sort((a, b) => a - b);
-  const medianMidi = midis.length > 0 ? midis[Math.floor(midis.length / 2)] : null;
-  const polished = new Score(
-    score.title,
-    score.composer,
-    { fifths: keyFifths },
-    newParts,
-    score.bpm,
-  );
-
-  return {
-    score: polished,
-    keyFifths,
-    noteCount: midis.length,
-    measureCount: Math.max(1, targetMeasureCount),
-    medianMidi,
-  };
 }

@@ -1,0 +1,5 @@
+# Ignore public files copied to dist
+dist/scores
+dist/new_score.json
+dist/satb.xml
+dist/showcase.json

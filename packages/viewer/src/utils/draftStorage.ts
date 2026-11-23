@@ -177,7 +177,7 @@ export async function getScoreDraft(scoreId: string): Promise<unknown | null> {
   const db = await getIndexedDB();
 
   if (db) {
-    const idbData = await new Promise<unknown | null>((resolve) => {
+    return new Promise<unknown | null>((resolve) => {
       try {
         const tx = db.transaction(STORE_NAME, 'readonly');
         const store = tx.objectStore(STORE_NAME);
@@ -192,7 +192,6 @@ export async function getScoreDraft(scoreId: string): Promise<unknown | null> {
         resolve(null);
       }
     });
-    if (idbData !== null) return idbData;
   }
 
   if (typeof window !== 'undefined' && window.localStorage) {

@@ -8,4 +8,3 @@ export * from './LayoutConfig';
 export * from './NoteSizeFit';
 export * from './ViewLayout';
 export * from './MultiRestLayout';
-export * from './StripStickyLayout';

@@ -11,15 +11,12 @@ import {
   EditOutlined,
   MoreHoriz,
   Piano,
-  PushPin,
-  PushPinOutlined,
   Repeat,
   StrikethroughS,
   SwapHoriz,
   SwapVert,
   TextFields,
   Undo,
-  VisibilityOffOutlined,
 } from '@mui/icons-material';
 import { Box, Divider, IconButton, Paper, Tooltip, Typography } from '@mui/material';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -132,12 +129,6 @@ export interface QuickActionsPanelProps {
   };
   /** Reviewing: which marks the selected notes already carry, shown as pressed buttons. */
   reviewState?: { commented: boolean; highlighted: boolean; crossedOut: boolean };
-  /** When true, the panel is docked in a fixed bar instead of floating over the score. */
-  isPinned?: boolean;
-  /** Toggles between docked (pinned) and floating modes. */
-  onTogglePin?: () => void;
-  /** Hides the quick actions panel (can be re-enabled from the palette). */
-  onHide?: () => void;
 }
 
 /** Screen-pixel gap between the staff system's bottom and the panel. */
@@ -250,9 +241,6 @@ export function QuickActionsPanel({
   dynamicChoices,
   colorChoices,
   reviewState,
-  isPinned = false,
-  onTogglePin,
-  onHide,
 }: QuickActionsPanelProps): React.JSX.Element | null {
   const { t } = useTranslation();
   const { activeProfile } = useShortcuts();
@@ -704,45 +692,67 @@ export function QuickActionsPanel({
       ? `min(calc(100vw - 24px), ${Math.max(180, Math.floor(pageWidth * (zoomLevel || 1) - 16))}px)`
       : 'calc(100vw - 24px)';
 
-  const paperContent = (
-    <Paper
-      ref={paperRef}
-      elevation={isPinned ? 1 : 4}
-      role="toolbar"
-      aria-label={t.quickActionsLabel}
-      data-analytics-context="quick_actions"
-      // Keeps canvas focus so the keyboard shortcuts these buttons mirror
-      // keep working straight after a click.
-      onMouseDown={(e) => e.preventDefault()}
+  return (
+    <Box
       sx={{
-        display: 'flex',
-        alignItems: 'center',
-        // Inside the 0px-wide centering flex parent, `overflow-x: auto` sets automatic
-        // `min-width` to 0 per CSS Flexbox §4.5 — `width: max-content` + `flexShrink: 0`
-        // prevent the toolbar from collapsing to 0px while still capping at `maxWidth`.
-        width: 'max-content',
-        flexShrink: 0,
-        gap: isTouchMode ? 0.5 : 0.25,
-        px: isTouchMode ? 1 : 0.75,
-        py: isTouchMode ? 0.625 : 0.5,
-        maxWidth: isPinned ? 'calc(100vw - 96px)' : maxToolbarWidth,
-        overflowX: 'auto',
-        touchAction: 'pan-x',
-        scrollbarWidth: 'none',
-        '&::-webkit-scrollbar': { display: 'none' },
-        borderRadius: '10px',
-        border: '1px solid',
-        borderColor: 'divider',
-        bgcolor: 'background.paper',
-        backdropFilter: 'blur(10px)',
-        boxShadow: isPinned
-          ? '0 2px 8px -2px rgba(0, 0, 0, 0.16)'
-          : '0 6px 20px -6px rgba(0, 0, 0, 0.25)',
-        whiteSpace: 'nowrap',
+        position: 'absolute',
+        left,
+        top: anchor.y,
+        width: 0,
+        height: 0,
+        zIndex: 30,
       }}
     >
-      {!isPinned && (
-        <>
+      {/* Undoes the page's zoom transform so the panel keeps one screen size at
+          every zoom level. The zero-width parent makes 'center' the anchor
+          itself, and the flex row overflows it symmetrically.
+
+          The drag offset rides inside that counter-scale, which is what makes it
+          screen pixels: the page scales it up by exactly what this scales it
+          down by, so a 40px drag moves the panel 40px at any zoom. */}
+      <Box
+        sx={{
+          transform: `scale(${1 / (zoomLevel || 1)}) translate(${offset.x}px, ${offset.y}px)`,
+          transformOrigin: 'top center',
+          display: 'flex',
+          justifyContent: 'center',
+          pt: `${ANCHOR_GAP}px`,
+        }}
+      >
+        <Paper
+          ref={paperRef}
+          elevation={4}
+          role="toolbar"
+          aria-label={t.quickActionsLabel}
+          data-analytics-context="quick_actions"
+          // Keeps canvas focus so the keyboard shortcuts these buttons mirror
+          // keep working straight after a click.
+          onMouseDown={(e) => e.preventDefault()}
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            // Inside the 0px-wide centering flex parent, `overflow-x: auto` sets automatic
+            // `min-width` to 0 per CSS Flexbox §4.5 — `width: max-content` + `flexShrink: 0`
+            // prevent the toolbar from collapsing to 0px while still capping at `maxWidth`.
+            width: 'max-content',
+            flexShrink: 0,
+            gap: isTouchMode ? 0.5 : 0.25,
+            px: isTouchMode ? 1 : 0.75,
+            py: isTouchMode ? 0.625 : 0.5,
+            maxWidth: maxToolbarWidth,
+            overflowX: 'auto',
+            touchAction: 'pan-x',
+            scrollbarWidth: 'none',
+            '&::-webkit-scrollbar': { display: 'none' },
+            borderRadius: '10px',
+            border: '1px solid',
+            borderColor: 'divider',
+            bgcolor: 'background.paper',
+            backdropFilter: 'blur(10px)',
+            boxShadow: '0 6px 20px -6px rgba(0, 0, 0, 0.25)',
+            whiteSpace: 'nowrap',
+          }}
+        >
           <Tooltip title={t.quickActionsDrag} arrow>
             <Box
               component="button"
@@ -789,273 +799,187 @@ export function QuickActionsPanel({
             flexItem
             sx={{ mx: 0.5, my: 0.25, opacity: 0.4 }}
           />
-        </>
-      )}
 
-      {title && (
-        <Typography
-          variant="caption"
-          sx={{
-            px: 0.75,
-            fontWeight: 600,
-            color: 'text.secondary',
-            maxWidth: 220,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
-        >
-          {title}
-        </Typography>
-      )}
-
-      {dynamicChoices?.options.map((value) => {
-        const active = value === dynamicChoices.current;
-
-        return (
-          <Tooltip key={value} title={value} arrow>
-            <IconButton
-              size="small"
-              aria-label={value}
-              aria-pressed={active}
-              data-analytics-label={`dynamic:${value}`}
-              onClick={() => {
-                trackEditorAction(`dynamic:${value}`, 'quick_actions');
-                if (!active) dynamicChoices.onPick(value);
-              }}
+          {title && (
+            <Typography
+              variant="caption"
               sx={{
-                ...buttonSx(active, isTouchMode),
-                width: 'auto',
-                minInlineSize: isTouchMode ? 38 : 30,
-                px: 0.5,
+                px: 0.75,
+                fontWeight: 600,
+                color: 'text.secondary',
+                maxWidth: 220,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
-              <DynamicGlyph value={value} />
-            </IconButton>
-          </Tooltip>
-        );
-      })}
+              {title}
+            </Typography>
+          )}
 
-      {colorChoices && (
-        <>
-          <Box
-            role="radiogroup"
-            aria-label={t.reviewColor}
-            sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 0.5 }}
-          >
-            {colorChoices.options.map((color) => {
-              const active = color === colorChoices.current;
-              return (
-                <Box
-                  key={color}
-                  component="button"
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  aria-label={`${t.reviewColor} ${color}`}
-                  data-analytics-label="review_color"
+          {dynamicChoices?.options.map((value) => {
+            const active = value === dynamicChoices.current;
+
+            return (
+              <Tooltip key={value} title={value} arrow>
+                <IconButton
+                  size="small"
+                  aria-label={value}
+                  aria-pressed={active}
+                  data-analytics-label={`dynamic:${value}`}
                   onClick={() => {
-                    trackEditorAction('review_color', 'quick_actions');
-                    colorChoices.onPick(color);
+                    trackEditorAction(`dynamic:${value}`, 'quick_actions');
+                    if (!active) dynamicChoices.onPick(value);
                   }}
                   sx={{
-                    width: isTouchMode ? 24 : 20,
-                    height: isTouchMode ? 24 : 20,
-                    p: 0,
-                    borderRadius: '50%',
-                    cursor: 'pointer',
-                    bgcolor: color,
-                    border: '2px solid',
-                    borderColor: active ? 'text.primary' : 'background.paper',
-                    boxShadow: active ? '0 0 0 1px rgba(0,0,0,0.25)' : '0 0 0 1px rgba(0,0,0,0.12)',
+                    ...buttonSx(active, isTouchMode),
+                    width: 'auto',
+                    minInlineSize: isTouchMode ? 38 : 30,
+                    px: 0.5,
                   }}
+                >
+                  <DynamicGlyph value={value} />
+                </IconButton>
+              </Tooltip>
+            );
+          })}
+
+          {colorChoices && (
+            <>
+              <Box
+                role="radiogroup"
+                aria-label={t.reviewColor}
+                sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 0.5 }}
+              >
+                {colorChoices.options.map((color) => {
+                  const active = color === colorChoices.current;
+                  return (
+                    <Box
+                      key={color}
+                      component="button"
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      aria-label={`${t.reviewColor} ${color}`}
+                      data-analytics-label="review_color"
+                      onClick={() => {
+                        trackEditorAction('review_color', 'quick_actions');
+                        colorChoices.onPick(color);
+                      }}
+                      sx={{
+                        width: isTouchMode ? 24 : 20,
+                        height: isTouchMode ? 24 : 20,
+                        p: 0,
+                        borderRadius: '50%',
+                        cursor: 'pointer',
+                        bgcolor: color,
+                        border: '2px solid',
+                        borderColor: active ? 'text.primary' : 'background.paper',
+                        boxShadow: active
+                          ? '0 0 0 1px rgba(0,0,0,0.25)'
+                          : '0 0 0 1px rgba(0,0,0,0.12)',
+                      }}
+                    />
+                  );
+                })}
+              </Box>
+              {buttons.length > 0 && (
+                <Divider
+                  role="separator"
+                  orientation="vertical"
+                  aria-orientation="vertical"
+                  flexItem
+                  sx={{ mx: 0.5, my: 0.25, opacity: 0.4 }}
                 />
-              );
-            })}
-          </Box>
-          {buttons.length > 0 && (
-            <Divider
-              role="separator"
-              orientation="vertical"
-              aria-orientation="vertical"
-              flexItem
-              sx={{ mx: 0.5, my: 0.25, opacity: 0.4 }}
-            />
+              )}
+            </>
           )}
-        </>
-      )}
 
-      {buttons.map((spec, index) => (
-        <React.Fragment key={spec.id}>
-          {spec.startsGroup && index > 0 && (
-            <Divider
-              role="separator"
-              orientation="vertical"
-              aria-orientation="vertical"
-              flexItem
-              sx={{ mx: 0.5, my: 0.25, opacity: 0.4 }}
-            />
-          )}
-          <QuickActionButton
-            spec={spec}
-            isTouchMode={isTouchMode}
-            shortcut={spec.shortcutFor ? findShortcutLabel(activeProfile, spec.shortcutFor) : null}
-            locked={!!spec.premiumFeature && !isPremiumUser}
-            // The picker opens directly under this button, where the
-            // tooltip would otherwise sit on top of it.
-            suppressTooltip={spec.id === 'accidental' && !!accidentalAnchor}
-            onClick={
-              spec.id === 'accidental'
-                ? (e) => setAccidentalAnchor(e.currentTarget)
-                : () => run(spec)
-            }
-          />
-        </React.Fragment>
-      ))}
+          {buttons.map((spec, index) => (
+            <React.Fragment key={spec.id}>
+              {spec.startsGroup && index > 0 && (
+                <Divider
+                  role="separator"
+                  orientation="vertical"
+                  aria-orientation="vertical"
+                  flexItem
+                  sx={{ mx: 0.5, my: 0.25, opacity: 0.4 }}
+                />
+              )}
+              <QuickActionButton
+                spec={spec}
+                isTouchMode={isTouchMode}
+                shortcut={
+                  spec.shortcutFor ? findShortcutLabel(activeProfile, spec.shortcutFor) : null
+                }
+                locked={!!spec.premiumFeature && !isPremiumUser}
+                // The picker opens directly under this button, where the
+                // tooltip would otherwise sit on top of it.
+                suppressTooltip={spec.id === 'accidental' && !!accidentalAnchor}
+                onClick={
+                  spec.id === 'accidental'
+                    ? (e) => setAccidentalAnchor(e.currentTarget)
+                    : () => run(spec)
+                }
+              />
+            </React.Fragment>
+          ))}
 
-      {(actions.onMore || onTogglePin || onHide) && (
-        <>
-          <Divider
-            role="separator"
-            orientation="vertical"
-            aria-orientation="vertical"
-            flexItem
-            sx={{ mx: 0.5, my: 0.25, opacity: 0.4 }}
-          />
           {actions.onMore && (
-            <Tooltip title={t.quickActionsMore} arrow>
-              <IconButton
-                size="small"
-                aria-label={t.quickActionsMore}
-                data-analytics-label="quick_actions_more"
-                onClick={actions.onMore}
-                sx={buttonSx(false, isTouchMode)}
-              >
-                <MoreHoriz sx={{ fontSize: 18 }} />
-              </IconButton>
-            </Tooltip>
+            <>
+              <Divider
+                role="separator"
+                orientation="vertical"
+                aria-orientation="vertical"
+                flexItem
+                sx={{ mx: 0.5, my: 0.25, opacity: 0.4 }}
+              />
+              <Tooltip title={t.quickActionsMore} arrow>
+                <IconButton
+                  size="small"
+                  aria-label={t.quickActionsMore}
+                  data-analytics-label="quick_actions_more"
+                  onClick={actions.onMore}
+                  sx={buttonSx(false, isTouchMode)}
+                >
+                  <MoreHoriz sx={{ fontSize: 18 }} />
+                </IconButton>
+              </Tooltip>
+            </>
           )}
-          {onTogglePin && (
-            <Tooltip title={isPinned ? t.quickActionsUnpin : t.quickActionsPin} arrow>
-              <IconButton
-                size="small"
-                aria-label={isPinned ? t.quickActionsUnpin : t.quickActionsPin}
-                aria-pressed={isPinned}
-                data-analytics-label={isPinned ? 'quick_actions_unpin' : 'quick_actions_pin'}
-                onClick={onTogglePin}
-                sx={buttonSx(isPinned, isTouchMode)}
-              >
-                {isPinned ? (
-                  <PushPin sx={{ fontSize: 16 }} />
-                ) : (
-                  <PushPinOutlined sx={{ fontSize: 16 }} />
-                )}
-              </IconButton>
-            </Tooltip>
-          )}
-          {onHide && (
-            <Tooltip title={t.quickActionsHide} arrow>
-              <IconButton
-                size="small"
-                aria-label={t.quickActionsHide}
-                data-analytics-label="quick_actions_hide"
-                onClick={onHide}
-                sx={buttonSx(false, isTouchMode)}
-              >
-                <VisibilityOffOutlined sx={{ fontSize: 16 }} />
-              </IconButton>
-            </Tooltip>
-          )}
-        </>
-      )}
-    </Paper>
-  );
-
-  const accidentalPicker = (
-    <AccidentalPicker
-      anchorEl={accidentalAnchor}
-      isTouchMode={isTouchMode}
-      onClose={closeAccidentalPicker}
-      onPick={(accidental) => {
-        trackEditorAction(`accidental:${accidental ?? 'none'}`, 'quick_actions');
-        actions.onAccidentalChange?.(accidental);
-        closeAccidentalPicker();
-      }}
-      onEnharmonic={
-        actions.onEnharmonic
-          ? () => {
-              trackEditorAction('enharmonic', 'quick_actions');
-              actions.onEnharmonic?.();
-              closeAccidentalPicker();
-            }
-          : undefined
-      }
-      onOctaveShift={
-        actions.onOctaveShift
-          ? (semitones) => {
-              trackEditorAction(semitones > 0 ? 'octave_up' : 'octave_down', 'quick_actions');
-              actions.onOctaveShift?.(semitones);
-              closeAccidentalPicker();
-            }
-          : undefined
-      }
-      enharmonicLabel={t.ctxEnharmonic}
-      octaveDownLabel={t.ctxOctaveDown}
-      octaveUpLabel={t.ctxOctaveUp}
-    />
-  );
-
-  if (isPinned) {
-    return (
-      <Box
-        sx={{
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          py: 0.75,
-          px: 1.5,
-          borderBottom: '1px solid',
-          borderColor: 'divider',
-          bgcolor: 'background.default',
-          flexShrink: 0,
-          zIndex: 30,
-        }}
-      >
-        {paperContent}
-        {accidentalPicker}
+        </Paper>
       </Box>
-    );
-  }
 
-  return (
-    <Box
-      sx={{
-        position: 'absolute',
-        left,
-        top: anchor.y,
-        width: 0,
-        height: 0,
-        zIndex: 30,
-      }}
-    >
-      {/* Undoes the page's zoom transform so the panel keeps one screen size at
-          every zoom level. The zero-width parent makes 'center' the anchor
-          itself, and the flex row overflows it symmetrically.
-
-          The drag offset rides inside that counter-scale, which is what makes it
-          screen pixels: the page scales it up by exactly what this scales it
-          down by, so a 40px drag moves the panel 40px at any zoom. */}
-      <Box
-        sx={{
-          transform: `scale(${1 / (zoomLevel || 1)}) translate(${offset.x}px, ${offset.y}px)`,
-          transformOrigin: 'top center',
-          display: 'flex',
-          justifyContent: 'center',
-          pt: `${ANCHOR_GAP}px`,
+      <AccidentalPicker
+        anchorEl={accidentalAnchor}
+        isTouchMode={isTouchMode}
+        onClose={closeAccidentalPicker}
+        onPick={(accidental) => {
+          trackEditorAction(`accidental:${accidental ?? 'none'}`, 'quick_actions');
+          actions.onAccidentalChange?.(accidental);
+          closeAccidentalPicker();
         }}
-      >
-        {paperContent}
-      </Box>
-      {accidentalPicker}
+        onEnharmonic={
+          actions.onEnharmonic
+            ? () => {
+                trackEditorAction('enharmonic', 'quick_actions');
+                actions.onEnharmonic?.();
+                closeAccidentalPicker();
+              }
+            : undefined
+        }
+        onOctaveShift={
+          actions.onOctaveShift
+            ? (semitones) => {
+                trackEditorAction(semitones > 0 ? 'octave_up' : 'octave_down', 'quick_actions');
+                actions.onOctaveShift?.(semitones);
+                closeAccidentalPicker();
+              }
+            : undefined
+        }
+        enharmonicLabel={t.ctxEnharmonic}
+        octaveDownLabel={t.ctxOctaveDown}
+        octaveUpLabel={t.ctxOctaveUp}
+      />
     </Box>
   );
 }
@@ -1219,17 +1143,13 @@ function QuickActionButtonImpl({
   );
 }
 
-const ACCIDENTALS: {
-  value: Accidental | null;
-  glyph: string;
-  labelKey: 'sharp' | 'flat' | 'natural' | 'double-sharp' | 'double-flat' | 'clearAccidental';
-}[] = [
-  { value: Accidental.Sharp, glyph: '♯', labelKey: 'sharp' },
-  { value: Accidental.Flat, glyph: '♭', labelKey: 'flat' },
-  { value: Accidental.Natural, glyph: '♮', labelKey: 'natural' },
-  { value: Accidental.DoubleSharp, glyph: '𝄪', labelKey: 'double-sharp' },
-  { value: Accidental.DoubleFlat, glyph: '𝄫', labelKey: 'double-flat' },
-  { value: null, glyph: '✕', labelKey: 'clearAccidental' },
+const ACCIDENTALS: { value: Accidental | null; glyph: string; label: string }[] = [
+  { value: Accidental.Sharp, glyph: '♯', label: 'Sharp' },
+  { value: Accidental.Flat, glyph: '♭', label: 'Flat' },
+  { value: Accidental.Natural, glyph: '♮', label: 'Natural' },
+  { value: Accidental.DoubleSharp, glyph: '𝄪', label: 'Double sharp' },
+  { value: Accidental.DoubleFlat, glyph: '𝄫', label: 'Double flat' },
+  { value: null, glyph: '✕', label: 'Clear accidental' },
 ];
 
 /**
@@ -1259,7 +1179,6 @@ function AccidentalPicker({
   octaveDownLabel?: string;
   octaveUpLabel?: string;
 }): React.JSX.Element | null {
-  const { t } = useTranslation();
   // The anchor's position is read once, at open time, so any movement under it
   // closes the picker rather than leaving it stranded.
   useEffect(() => {
@@ -1325,11 +1244,11 @@ function AccidentalPicker({
           zIndex: 1401,
         }}
       >
-        {ACCIDENTALS.map(({ value, glyph, labelKey }) => (
+        {ACCIDENTALS.map(({ value, glyph, label }) => (
           <IconButton
             key={glyph}
             size="small"
-            aria-label={t[labelKey]}
+            aria-label={label}
             data-analytics-label={`accidental:${value ?? 'none'}`}
             onClick={() => onPick(value)}
             sx={buttonSx(false, isTouchMode)}

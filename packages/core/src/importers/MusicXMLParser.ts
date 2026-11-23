@@ -250,63 +250,6 @@ export class MusicXMLParser {
   }
 
   /**
-   * Recombine a `<per-minute>` value that MuseScore split across `<metronome>` and the
-   * immediately following `<direction-type><words>` (e.g. `<per-minute>7</per-minute>`
-   * followed by `<words>6 (…</words>` alongside `<sound tempo="76"/>`).
-   */
-  private reconcileSplitPerMinute(
-    metronome: Element,
-    directionTypes: Element[],
-    perMinuteText: string | null | undefined,
-    bpm: number,
-    duration: Duration,
-    dotCount: number,
-    soundTempo: number,
-  ): { bpm: number; consumed?: { firstNode: Element; digits: string } } {
-    const trimmed = (perMinuteText || '').trim();
-    if (!/^\d+$/.test(trimmed)) return { bpm };
-
-    const metroDtIdx = directionTypes.findIndex(
-      (dt) => this.querySelector(dt, 'metronome') === metronome,
-    );
-    const nextDt = metroDtIdx >= 0 ? directionTypes[metroDtIdx + 1] : undefined;
-    const nextWords = nextDt ? this.querySelectorAll(nextDt, 'words') : [];
-    if (nextWords.length === 0) return { bpm };
-
-    const nextWordsRaw = nextWords
-      .map((n) => (n.textContent || '').replace(MusicXMLParser.PRIVATE_USE, ''))
-      .join('');
-    const match = nextWordsRaw.match(/^(\s*)(\d+)/);
-    if (!match) return { bpm };
-
-    const [, leadingSpace, trailingDigits] = match;
-    const recombined = parseInt(trimmed + trailingDigits, 10);
-    const beatQuarters = calculateDurationValue(duration, dotCount);
-    const hasSoundTempo = Number.isFinite(soundTempo) && soundTempo > 0;
-
-    const matchesSoundTempo =
-      hasSoundTempo &&
-      Math.abs(recombined * beatQuarters - soundTempo) <= 1 &&
-      Math.abs(bpm * beatQuarters - soundTempo) > 1;
-    const implausibleWithoutSound =
-      !hasSoundTempo &&
-      leadingSpace === '' &&
-      bpm < 20 &&
-      recombined >= 20 &&
-      recombined <= 400 &&
-      !/^\d+\s*(?:st|nd|rd|th)\b/i.test(nextWordsRaw);
-
-    if (matchesSoundTempo || implausibleWithoutSound) {
-      return {
-        bpm: recombined,
-        consumed: { firstNode: nextWords[0], digits: trailingDigits },
-      };
-    }
-
-    return { bpm };
-  }
-
-  /**
    * Decide whether a staff's notes keep the stem directions the file gave them.
    *
    * On a staff with one voice the engine's own rule is the better one — it follows the note
@@ -471,12 +414,7 @@ export class MusicXMLParser {
   /** Inflates one zip entry as text, giving up as soon as it passes `maxBytes`. */
   private static readZipEntryText(entry: JSZip.JSZipObject, maxBytes: number): Promise<string> {
     return new Promise((resolve, reject) => {
-      // Decode each inflated chunk incrementally via streaming TextDecoder instead of
-      // buffering all chunks and allocating one contiguous `new Uint8Array(total)` at
-      // the end — large orchestral scores can otherwise hit `RangeError: Array buffer
-      // allocation failed` under browser memory pressure.
-      const decoder = new TextDecoder();
-      const textParts: string[] = [];
+      const chunks: Uint8Array[] = [];
       let total = 0;
       let settled = false;
       // `internalStream` is public JSZip API (it inflates in chunks) but missing from its typings.
@@ -493,14 +431,7 @@ export class MusicXMLParser {
             reject(new Error(`Invalid MXL: ${entry.name} unzips to more than ${maxBytes} bytes`));
             return;
           }
-          try {
-            const decoded = decoder.decode(chunk, { stream: true });
-            if (decoded) textParts.push(decoded);
-          } catch (err) {
-            settled = true;
-            stream.pause();
-            reject(err);
-          }
+          chunks.push(chunk);
         })
         .on('error', (err: Error) => {
           if (settled) return;
@@ -510,13 +441,14 @@ export class MusicXMLParser {
         .on('end', () => {
           if (settled) return;
           settled = true;
-          try {
-            const tail = decoder.decode();
-            if (tail) textParts.push(tail);
-            resolve(textParts.join(''));
-          } catch (err) {
-            reject(err);
+          const joined = new Uint8Array(total);
+          let offset = 0;
+
+          for (const chunk of chunks) {
+            joined.set(chunk, offset);
+            offset += chunk.length;
           }
+          resolve(new TextDecoder().decode(joined));
         })
         .resume();
     });
@@ -898,10 +830,7 @@ export class MusicXMLParser {
     const partList = this.querySelector(doc, 'part-list');
     if (!partList) return [];
 
-    const open = new Map<
-      string,
-      { symbol: string; name?: string; barlinesThrough?: boolean; partIds: string[] }
-    >();
+    const open = new Map<string, { symbol: string; name?: string; partIds: string[] }>();
     const finished: StaffGroup[] = [];
     let seenParts = 0;
 
@@ -918,20 +847,13 @@ export class MusicXMLParser {
               symbol: this.mapGroupSymbol(group.symbol),
               partIds: group.partIds,
               name: group.name,
-              ...(group.barlinesThrough !== undefined
-                ? { barlinesThrough: group.barlinesThrough }
-                : {}),
             });
             open.delete(number);
           }
         } else {
-          const barlineAttr = (this.getText(child, 'group-barline') ?? '').trim().toLowerCase();
-          const barlinesThrough =
-            barlineAttr === 'yes' ? true : barlineAttr === 'no' ? false : undefined;
           open.set(number, {
             symbol: this.getText(child, 'group-symbol') || 'bracket',
             name: this.getText(child, 'group-name') || undefined,
-            barlinesThrough,
             partIds: [],
           });
         }
@@ -1356,7 +1278,7 @@ export class MusicXMLParser {
         named &&
         (!instrument ||
           instrument.sound === 'piano' ||
-          (!ambiguous && instrument.sound !== named.guess.sound))
+          (!ambiguous && instrument.family !== named.guess.family))
       ) {
         instrument = named.guess;
       }
@@ -2103,7 +2025,6 @@ export class MusicXMLParser {
           const harmonyData = this.parseHarmony(child);
           if (harmonyData) pendingChord = harmonyData;
         } else if (child.nodeName === 'direction') {
-          const directionTypes = this.querySelectorAll(child, 'direction-type');
           const metronome = this.querySelector(child, 'metronome');
 
           const soundTempo = parseFloat(
@@ -2113,8 +2034,6 @@ export class MusicXMLParser {
           if (mIdx === 0 && Number.isFinite(soundTempo) && this.openingSoundTempo === undefined) {
             this.openingSoundTempo = soundTempo;
           }
-
-          let consumedSplitDigits: { firstNode: Element; digits: string } | undefined;
 
           if (metronome) {
             if (mIdx === 0) this.hasOpeningMetronomeMark = true;
@@ -2147,22 +2066,11 @@ export class MusicXMLParser {
                 },
               };
             } else {
-              const duration = this.mapDuration(beatUnit);
+              const bpm = parseInt(perMinuteText || '120');
               const dotCount = this.querySelectorAll(metronome, 'beat-unit-dot').length;
-              const parsedBpm = parseInt(perMinuteText || '120', 10);
-              const reconciled = this.reconcileSplitPerMinute(
-                metronome,
-                directionTypes,
-                perMinuteText,
-                parsedBpm,
-                duration,
-                dotCount,
-                soundTempo,
-              );
-              consumedSplitDigits = reconciled.consumed;
               measureTempo = {
-                bpm: reconciled.bpm,
-                duration,
+                bpm,
+                duration: this.mapDuration(beatUnit),
                 dotCount,
                 text: measureTempo?.text,
                 metricModulation: measureTempo?.metricModulation,
@@ -2175,6 +2083,7 @@ export class MusicXMLParser {
           // Several `<words>` inside one `<direction-type>` are one instruction split into
           // runs — a font change, a line break — so they are read as the one string they
           // spell. Separate `<direction-type>` elements are separate marks and stay apart.
+          const directionTypes = this.querySelectorAll(child, 'direction-type');
           const wordsRuns = directionTypes
             .map((dt) => this.querySelectorAll(dt, 'words'))
             .filter((run) => run.length > 0);
@@ -2194,17 +2103,7 @@ export class MusicXMLParser {
           }
 
           for (const wordsNodes of labelsALine ? [] : wordsRuns) {
-            let wordsText = MusicXMLParser.readWords(wordsNodes);
-
-            if (
-              consumedSplitDigits &&
-              wordsNodes[0] === consumedSplitDigits.firstNode &&
-              wordsText.startsWith(consumedSplitDigits.digits)
-            ) {
-              const remainder = wordsText.slice(consumedSplitDigits.digits.length).trim();
-              wordsText = MusicXMLParser.METRONOME_IN_WORDS.test(remainder) ? '' : remainder;
-            }
-
+            const wordsText = MusicXMLParser.readWords(wordsNodes);
             const normalizedWords = wordsText.toLowerCase();
             let roadmapWord: string | undefined;
 
@@ -3566,14 +3465,14 @@ export class MusicXMLParser {
     let accidental = this.mapAccidental(alter);
     const accidentalNode = this.querySelector(noteElement, 'accidental');
     const accidentalEl = accidentalNode?.textContent?.trim() || '';
-    const cautionary = accidentalNode?.getAttribute('cautionary') === 'yes' || undefined;
-    const editorial = accidentalNode?.getAttribute('editorial') === 'yes' || undefined;
-    const parenthesized = accidentalNode?.getAttribute('parentheses') === 'yes' || undefined;
-    const bracketed = accidentalNode?.getAttribute('bracket') === 'yes' || undefined;
-    const accidentalDisplay =
-      cautionary || editorial || parenthesized || bracketed
-        ? { cautionary, editorial, parenthesized, bracketed }
-        : undefined;
+    const accidentalDisplay = accidentalNode
+      ? {
+          cautionary: accidentalNode.getAttribute('cautionary') === 'yes' || undefined,
+          editorial: accidentalNode.getAttribute('editorial') === 'yes' || undefined,
+          parenthesized: accidentalNode.getAttribute('parentheses') === 'yes' || undefined,
+          bracketed: accidentalNode.getAttribute('bracket') === 'yes' || undefined,
+        }
+      : undefined;
 
     if (accidentalEl) {
       if (accidentalEl === 'sharp') accidental = Accidental.Sharp;
@@ -4514,14 +4413,14 @@ export class MusicXMLParser {
   private applyAutoBeaming(score: ScoreJSON): void {
     const timeSig = score.timeSignature || { beats: 4, beatType: 4 };
 
-    score.parts.forEach((part: PartJSON, partIndex: number) => {
-      part.staves.forEach((staff: StaffJSON, staffIndex: number) => {
+    score.parts.forEach((part: PartJSON) => {
+      part.staves.forEach((staff: StaffJSON) => {
         let currentTimeSig: TimeSignature = {
           beats: timeSig.beats,
           beatType: timeSig.beatType,
         };
 
-        staff.measures.forEach((measure: MeasureJSON, measureIndex: number) => {
+        staff.measures.forEach((measure: MeasureJSON) => {
           if (measure.timeSignature) {
             currentTimeSig = {
               beats: measure.timeSignature.beats,
@@ -4545,12 +4444,7 @@ export class MusicXMLParser {
             // from the wrong place — beamed grace notes to the principals they decorate, and
             // handed out `Math.random()` group ids, which is exactly what `ENG-B7` fixed on
             // the other side. Only the groups are taken back; the JSON is otherwise untouched.
-            // Pass a deterministic position-based seed so auto-beam group IDs stay stable
-            // across parses and round-trips while remaining distinct across parts/staves/bars.
-            const beamed = Measure.fromJSON({
-              ...measure,
-              uuid: `auto:${partIndex}:${staffIndex}:${measureIndex}`,
-            }).autoBeam(currentTimeSig);
+            const beamed = Measure.fromJSON(measure).autoBeam(currentTimeSig);
 
             (measure.voices || []).forEach((voice: NoteSetJSON[], voiceIndex: number) => {
               voice.forEach((ns: NoteSetJSON, noteIndex: number) => {

@@ -389,8 +389,8 @@ const SPECS: Record<DrumVoice, VoiceSpec> = {
 
   // ---- Metal: the genuinely inharmonic ones.
   [DrumVoice.RideBell]: { kind: 'metal', pitch: 'C6', decay: 0.7, brightness: 0.7 },
-  [DrumVoice.TriangleOpen]: { kind: 'metal', pitch: 'E7', decay: 1.15, brightness: 0.45 },
-  [DrumVoice.TriangleMuted]: { kind: 'metal', pitch: 'E7', decay: 0.12, brightness: 0.45 },
+  [DrumVoice.TriangleOpen]: { kind: 'metal', pitch: 'C7', decay: 1.4, brightness: 0.6 },
+  [DrumVoice.TriangleMuted]: { kind: 'metal', pitch: 'C7', decay: 0.14, brightness: 0.6 },
 };
 
 interface VoiceHandle {

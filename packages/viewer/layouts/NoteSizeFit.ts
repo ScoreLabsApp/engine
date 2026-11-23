@@ -6,7 +6,7 @@ import {
   Score,
 } from '@scorelabs/core';
 
-import { type ScoreLayout, calculateScoreLayout } from './ScoreLayout';
+import { calculateScoreLayout } from './ScoreLayout';
 
 export interface NoteSizeFitOptions {
   /** Parts on the page. Omitted means the whole score. */
@@ -14,8 +14,6 @@ export interface NoteSizeFitOptions {
   min?: number;
   max?: number;
   step?: number;
-  /** Already-computed layout at `max`, when the caller just checked overflow at that size. */
-  ceilingLayout?: ScoreLayout;
 }
 
 /**
@@ -30,8 +28,13 @@ export interface NoteSizeFitOptions {
  */
 const OVERFLOW_TOLERANCE = 0.25;
 
-/** Does any system in an already-computed layout fall past the bottom margin of its page? */
-export function layoutOverflowsPage(layout: ScoreLayout, config: LayoutConfig): boolean {
+/** Does any system fall past the bottom margin of its page at this size? */
+export function overflowsPage(
+  score: Score,
+  config: LayoutConfig,
+  visiblePartIndices?: number[],
+): boolean {
+  const layout = calculateScoreLayout(score, config, visiblePartIndices);
   const marginBottom = config.marginBottom ?? 30;
 
   return layout.pages.some((page) => {
@@ -41,18 +44,6 @@ export function layoutOverflowsPage(layout: ScoreLayout, config: LayoutConfig): 
     const pageAvail = Math.min(page.height - marginBottom, copyrightLimit);
     return page.systemLayouts.some((sys) => sys.y + sys.height > pageAvail + OVERFLOW_TOLERANCE);
   });
-}
-
-/** Does any system fall past the bottom margin of its page at this size? */
-export function overflowsPage(
-  score: Score,
-  config: LayoutConfig,
-  visiblePartIndices?: number[],
-): boolean {
-  return layoutOverflowsPage(
-    calculateScoreLayout(score, config, visiblePartIndices, undefined, { stopOnOverflow: true }),
-    config,
-  );
 }
 
 /**
@@ -76,7 +67,6 @@ export function fitNoteSize(
     min = AUTO_NOTE_SIZE_MIN,
     max = AUTO_NOTE_SIZE_MAX,
     step = AUTO_NOTE_SIZE_STEP,
-    ceilingLayout: providedCeilingLayout,
   } = options;
 
   const snap = (value: number): number =>
@@ -90,8 +80,7 @@ export function fitNoteSize(
 
   // Estimate from how far the tallest system overshoots at the ceiling, then walk down.
   const ceilingConfig = configAt(max);
-  const ceilingLayout =
-    providedCeilingLayout ?? calculateScoreLayout(score, ceilingConfig, visiblePartIndices);
+  const ceilingLayout = calculateScoreLayout(score, ceilingConfig, visiblePartIndices);
   const marginTop = ceilingConfig.marginTop ?? 35;
   const marginBottom = ceilingConfig.marginBottom ?? 30;
 

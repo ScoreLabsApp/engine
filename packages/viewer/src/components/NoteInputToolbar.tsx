@@ -56,7 +56,6 @@ import {
   Cable as MidiIcon,
   SlidersHorizontal as MixerIcon,
   PenTool,
-  Zap as QuickActionsIcon,
   Spline,
 } from 'lucide-react';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -66,12 +65,8 @@ import { SCORE_VIEW_ID } from '../../layouts/ViewLayout';
 import { Duration as NoteDuration, NoteheadShape, ReverbLevel, ViewMode } from '../../models/types';
 import premiumFeatures from '../config/premium_features.json';
 import { useTranslation } from '../contexts/LanguageContext';
-import { useShortcuts } from '../contexts/ShortcutsContext';
 import { useWorkspace } from '../contexts/WorkspaceContext';
-import { trackViewerEvent } from '../services/analytics';
 import { trackDownload } from '../services/downloadTracking';
-import { fillTemplate } from '../utils/kidsBlockText';
-import { formatPartLabels } from '../utils/partLabels';
 import { usePremiumFeatures } from '../utils/tier';
 import { viewDisplayName } from '../utils/viewNames';
 import { MountWhileOpen } from './MountWhileOpen';
@@ -181,233 +176,176 @@ export const PremiumBadge = ({
 
 export type { NoteDuration };
 
-const formatTimelineSeconds = (seconds: number) => {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-};
+export const PlaybackTimeline = ({
+  currentTime = 0,
+  duration = 0,
+  onSeek,
+  trackedNotes,
+}: {
+  currentTime?: number;
+  duration?: number;
+  onSeek?: (time: number) => void;
+  trackedNotes?: TrackedNote[];
+}) => {
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const [trackWidth, setTrackWidth] = React.useState<number>(() =>
+    typeof window !== 'undefined' ? Math.max(120, window.innerWidth - 152) : 600,
+  );
 
-export const PlaybackTimeline = React.memo(
-  ({
-    currentTime = 0,
-    subscribePlaybackTime,
-    duration = 0,
-    onSeek,
-    trackedNotes,
-  }: {
-    currentTime?: number;
-    subscribePlaybackTime?: (listener: (time: number) => void) => () => void;
-    duration?: number;
-    onSeek?: (time: number) => void;
-    trackedNotes?: TrackedNote[];
-  }) => {
-    const containerRef = React.useRef<HTMLDivElement>(null);
-    const timeLabelRef = React.useRef<HTMLSpanElement>(null);
-    const progressFillRef = React.useRef<HTMLDivElement>(null);
-    const playheadRef = React.useRef<HTMLDivElement>(null);
-    const lastDisplayedSecRef = React.useRef<number>(Math.floor(currentTime));
-    const [trackWidth, setTrackWidth] = React.useState<number>(() =>
-      typeof window !== 'undefined' ? Math.max(120, window.innerWidth - 152) : 600,
-    );
-
-    React.useEffect(() => {
-      const el = containerRef.current;
-      if (!el) return;
-      const updateWidth = () => {
-        if (el.clientWidth > 0) setTrackWidth(el.clientWidth);
-      };
-      updateWidth();
-      if (typeof ResizeObserver === 'undefined') return;
-      const observer = new ResizeObserver(updateWidth);
-      observer.observe(el);
-      return () => observer.disconnect();
-    }, []);
-
-    // Update the playhead, progress fill, and time label directly on DOM refs during playback
-    // so 60 FPS updates never re-render ScoreCanvas, NoteInputToolbar, or the 240 waveform bars.
-    React.useEffect(() => {
-      if (!subscribePlaybackTime) return;
-      const safeDuration = duration || 1;
-      return subscribePlaybackTime((time) => {
-        const ratio = Math.max(0, Math.min(1, time / safeDuration));
-
-        if (progressFillRef.current) {
-          progressFillRef.current.style.transform = `scaleX(${ratio})`;
-        }
-        if (playheadRef.current) {
-          playheadRef.current.style.left = `${ratio * 100}%`;
-        }
-
-        const wholeSec = Math.floor(time);
-
-        if (wholeSec !== lastDisplayedSecRef.current) {
-          lastDisplayedSecRef.current = wholeSec;
-          if (timeLabelRef.current) {
-            timeLabelRef.current.textContent = formatTimelineSeconds(time);
-          }
-        }
-      });
-    }, [subscribePlaybackTime, duration]);
-
-    const handleClick = (e: React.MouseEvent) => {
-      if (!containerRef.current || !duration || duration <= 0) return;
-      const rect = containerRef.current.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const percentage = Math.max(0, Math.min(1, x / rect.width));
-      onSeek?.(percentage * duration);
+  React.useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      if (el.clientWidth > 0) setTrackWidth(el.clientWidth);
     };
+    updateWidth();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
-    const waveform = React.useMemo(() => {
-      if (!trackedNotes || trackedNotes.length === 0 || !duration || duration <= 0) return null;
-      // Scale bar count with available track width (~2px bar + 1px gap = 3px per bin) so
-      // narrow phone viewports (~210-250px) don't collapse 250 bars to 0px width under gap: 1px.
-      const resolution = Math.max(
-        44,
-        Math.min(240, Math.floor(Math.max(120, trackWidth - 16) / 3)),
+  const formatTime = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  const handleClick = (e: React.MouseEvent) => {
+    if (!containerRef.current || !duration || duration <= 0) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const percentage = Math.max(0, Math.min(1, x / rect.width));
+    onSeek?.(percentage * duration);
+  };
+
+  const waveform = React.useMemo(() => {
+    if (!trackedNotes || trackedNotes.length === 0 || !duration || duration <= 0) return null;
+    // Scale bar count with available track width (~2px bar + 1px gap = 3px per bin) so
+    // narrow phone viewports (~210-250px) don't collapse 250 bars to 0px width under gap: 1px.
+    const resolution = Math.max(44, Math.min(240, Math.floor(Math.max(120, trackWidth - 16) / 3)));
+    const bins = new Array<number>(resolution).fill(0);
+    trackedNotes.forEach((n) => {
+      const startBin = Math.max(0, Math.floor((n.startTimeSec / duration) * resolution));
+      const endBin = Math.min(
+        resolution - 1,
+        Math.floor(((n.startTimeSec + n.durationMs / 1000) / duration) * resolution),
       );
-      const bins = new Array<number>(resolution).fill(0);
-      trackedNotes.forEach((n) => {
-        const startBin = Math.max(0, Math.floor((n.startTimeSec / duration) * resolution));
-        const endBin = Math.min(
-          resolution - 1,
-          Math.floor(((n.startTimeSec + n.durationMs / 1000) / duration) * resolution),
-        );
 
-        for (let i = startBin; i <= endBin; i++) {
-          // Use velocity and duration to weight the "power" of the note in this bin
-          bins[i] += n.velocity || 0.7;
-        }
-      });
-      const max = Math.max(...bins, 1);
-      return bins.map((v) => v / max);
-    }, [trackedNotes, duration, trackWidth]);
+      for (let i = startBin; i <= endBin; i++) {
+        // Use velocity and duration to weight the "power" of the note in this bin
+        bins[i] += n.velocity || 0.7;
+      }
+    });
+    const max = Math.max(...bins, 1);
+    return bins.map((v) => v / max);
+  }, [trackedNotes, duration, trackWidth]);
 
-    const initialRatio = Math.max(0, Math.min(1, currentTime / (duration || 1)));
+  return (
+    <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 2, px: 2, height: '100%' }}>
+      <Typography
+        variant="caption"
+        sx={{ minWidth: 40, fontWeight: 700, color: 'text.secondary', fontFamily: 'monospace' }}
+      >
+        {formatTime(currentTime)}
+      </Typography>
 
-    return (
       <Box
+        ref={containerRef}
+        onClick={handleClick}
         sx={{
-          flex: { xs: '1 1 100%', sm: 1 },
-          order: { xs: 10, sm: 0 },
+          flex: 1,
+          height: BUTTON_HEIGHT,
+          bgcolor: 'rgba(0,0,0,0.03)',
+          borderRadius: '4px',
+          position: 'relative',
+          cursor: 'pointer',
+          overflow: 'hidden',
           display: 'flex',
           alignItems: 'center',
-          gap: { xs: 1, sm: 2 },
-          px: { xs: 0.5, sm: 2 },
-          py: { xs: 0.5, sm: 0 },
-          height: { xs: 'auto', sm: '100%' },
-          minWidth: 0,
+          border: '1px solid',
+          borderColor: 'divider',
+          '&:hover': {
+            bgcolor: 'rgba(51, 168, 84, 0.04)',
+            borderColor: 'rgba(51, 168, 84, 0.2)',
+          },
         }}
       >
-        <Typography
-          ref={timeLabelRef}
-          variant="caption"
-          sx={{ minWidth: 40, fontWeight: 700, color: 'text.secondary', fontFamily: 'monospace' }}
-        >
-          {formatTimelineSeconds(currentTime)}
-        </Typography>
+        {/* Waveform */}
+        {waveform && (
+          <Box
+            sx={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '1px',
+              px: 1,
+              opacity: 0.32,
+            }}
+          >
+            {waveform.map((v, i) => (
+              <Box
+                key={i}
+                sx={{
+                  flex: 1,
+                  minWidth: '1px',
+                  height: `${Math.max(12, v * 100)}%`,
+                  bgcolor: 'primary.main',
+                  borderRadius: '1px',
+                }}
+              />
+            ))}
+          </Box>
+        )}
 
+        {/* Progress Fill */}
         <Box
-          ref={containerRef}
-          onClick={handleClick}
           sx={{
-            flex: 1,
-            height: BUTTON_HEIGHT,
-            bgcolor: 'rgba(0,0,0,0.03)',
-            borderRadius: '4px',
-            position: 'relative',
-            cursor: 'pointer',
-            overflow: 'hidden',
-            display: 'flex',
-            alignItems: 'center',
-            border: '1px solid',
-            borderColor: 'divider',
-            '&:hover': {
-              bgcolor: 'rgba(51, 168, 84, 0.04)',
-              borderColor: 'rgba(51, 168, 84, 0.2)',
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: `${(currentTime / (duration || 1)) * 100}%`,
+            bgcolor: 'primary.main',
+            opacity: 0.08,
+          }}
+        />
+
+        {/* Playhead */}
+        <Box
+          sx={{
+            position: 'absolute',
+            left: `${(currentTime / (duration || 1)) * 100}%`,
+            top: 0,
+            bottom: 0,
+            width: 2,
+            bgcolor: 'primary.main',
+            boxShadow: '0 0 8px rgba(51, 168, 84, 0.5)',
+            zIndex: 1,
+            '&::after': {
+              content: '""',
+              position: 'absolute',
+              top: -4,
+              left: -4,
+              width: 10,
+              height: 10,
+              bgcolor: 'primary.main',
+              borderRadius: '50%',
             },
           }}
-        >
-          {/* Waveform */}
-          {waveform && (
-            <Box
-              sx={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '1px',
-                px: 1,
-                opacity: 0.32,
-                color: 'primary.main',
-              }}
-            >
-              {waveform.map((v, i) => (
-                <div
-                  key={i}
-                  style={{
-                    flex: 1,
-                    minWidth: '1px',
-                    height: `${Math.max(12, v * 100)}%`,
-                    backgroundColor: 'currentColor',
-                    borderRadius: '1px',
-                  }}
-                />
-              ))}
-            </Box>
-          )}
-
-          {/* Progress Fill */}
-          <Box
-            ref={progressFillRef}
-            sx={{
-              position: 'absolute',
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: '100%',
-              transformOrigin: 'left center',
-              bgcolor: 'primary.main',
-              opacity: 0.08,
-            }}
-            style={{ transform: `scaleX(${initialRatio})` }}
-          />
-
-          {/* Playhead */}
-          <Box
-            ref={playheadRef}
-            sx={{
-              position: 'absolute',
-              top: 0,
-              bottom: 0,
-              width: 2,
-              bgcolor: 'primary.main',
-              boxShadow: '0 0 8px rgba(51, 168, 84, 0.5)',
-              zIndex: 1,
-              '&::after': {
-                content: '""',
-                position: 'absolute',
-                top: -4,
-                left: -4,
-                width: 10,
-                height: 10,
-                bgcolor: 'primary.main',
-                borderRadius: '50%',
-              },
-            }}
-            style={{ left: `${initialRatio * 100}%` }}
-          />
-        </Box>
-
-        <Typography
-          variant="caption"
-          sx={{ minWidth: 40, fontWeight: 700, color: 'text.secondary', fontFamily: 'monospace' }}
-        >
-          {formatTimelineSeconds(duration)}
-        </Typography>
+        />
       </Box>
-    );
-  },
-);
+
+      <Typography
+        variant="caption"
+        sx={{ minWidth: 40, fontWeight: 700, color: 'text.secondary', fontFamily: 'monospace' }}
+      >
+        {formatTime(duration)}
+      </Typography>
+    </Box>
+  );
+};
 
 // NoteInputToolbarProps moved to ./Toolbar/NoteInputToolbarProps.ts
 
@@ -680,8 +618,6 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
     onToggleExpressive,
     showKeyboard,
     onToggleKeyboard,
-    quickActionsHidden = false,
-    onToggleQuickActionsHidden,
     isFingerDraw,
     onToggleFingerDraw,
     onTranspose,
@@ -734,7 +670,6 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
     ignoreOctaves,
     onIgnoreOctavesToggle,
     playbackTime,
-    subscribePlaybackTime,
     totalDuration,
     onSeek,
     trackedNotes,
@@ -764,34 +699,13 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
   const isMac =
     typeof window !== 'undefined' && navigator.platform.toUpperCase().indexOf('MAC') >= 0;
   const { t, language } = useTranslation();
-  const { activeProfile } = useShortcuts();
-  const {
-    advancedPalette: contextAdvancedPalette,
-    toggleAdvancedPalette,
-    hiddenPaletteButtons,
-    toggleHiddenPaletteButton,
-    resetHiddenPaletteButtons,
-    pinnedPaletteButtons,
-    togglePinnedPaletteButton,
-    showNoteInputStrip,
-    toggleNoteInputStrip,
-  } = useWorkspace();
+  const { advancedPalette: contextAdvancedPalette, toggleAdvancedPalette } = useWorkspace();
   const advancedPalette = contextAdvancedPalette && !hideToolbars;
   const isKidsMode = props.isKidsMode ?? props.score?.layoutConfig?.scoreType === 'kids';
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [isCustomizingPalette, setIsCustomizingPalette] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchItems = usePaletteSearchItems(props, !!searchQuery);
-
-  const toggleCustomizePalette = () => {
-    setIsCustomizingPalette((prev) => {
-      const next = !prev;
-      if (next) setSearchQuery('');
-      trackViewerEvent('palette_customize_toggle', { enabled: next, palette_tab: activeTab });
-      return next;
-    });
-  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1298,12 +1212,11 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
             <HeroIcon icon={MusicNote} sx={{ fontSize: 40, color: '#33a854' }} />
           </Box>
           <Typography variant="h5" sx={{ fontWeight: 800, mb: 1 }}>
-            {fillTemplate(t.premiumUpgradeTitle, {
-              tier: premiumDialogTier.charAt(0).toUpperCase() + premiumDialogTier.slice(1),
-            })}
+            Upgrade to {premiumDialogTier.charAt(0).toUpperCase() + premiumDialogTier.slice(1)}
           </Typography>
           <Typography variant="body1" sx={{ color: 'text.secondary', mb: 4 }}>
-            {fillTemplate(t.premiumUpgradeBody, { feature: premiumDialogMessage })}
+            {premiumDialogMessage} is a premium feature. Upgrade your plan to unlock professional
+            tools.
           </Typography>
           <Button
             fullWidth
@@ -1393,7 +1306,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
       >
         <MenuItem
           onClick={() => {
-            handlePremiumAction(() => setIsAiHarmonizerDialogOpen(true), t.aiHarmonizer);
+            handlePremiumAction(() => setIsAiHarmonizerDialogOpen(true), 'AI Harmonizer');
             handleAiClose();
           }}
           disabled={!onApplyInfill}
@@ -1421,7 +1334,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
         </MenuItem>
         <MenuItem
           onClick={() => {
-            handlePremiumAction(() => onChordify?.(), t.chordify);
+            handlePremiumAction(() => onChordify?.(), 'Chordify');
             handleAiClose();
           }}
           disabled={!onChordify}
@@ -1511,7 +1424,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
         <MenuItem
           onClick={() => {
             trackDownload('mp3');
-            handlePremiumAction(() => onDownloadMP3?.(), t.downloadMP3);
+            handlePremiumAction(() => onDownloadMP3?.(), 'MP3 Export');
             handleExportClose();
           }}
           disabled={!onDownloadMP3}
@@ -1531,7 +1444,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
         {onGenerateVocalGuide && (
           <MenuItem
             onClick={() => {
-              handlePremiumAction(() => onGenerateVocalGuide(), t.vocalGuide);
+              handlePremiumAction(() => onGenerateVocalGuide(), 'AI Vocal Guide');
               handleExportClose();
             }}
             sx={DROPDOWN_MENU_ITEM_SX}
@@ -1558,7 +1471,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
         <MenuItem
           onClick={() => {
             trackDownload('waterfall');
-            handlePremiumAction(() => setIsWaterfallExportOpen(true), t.waterfallVideoExport);
+            handlePremiumAction(() => setIsWaterfallExportOpen(true), 'Waterfall Video Export');
             handleExportClose();
           }}
           sx={DROPDOWN_MENU_ITEM_SX}
@@ -1683,67 +1596,61 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
         <MenuSectionLabel text={t.instruments || 'Instruments'} />
 
         {/* One row per part: the name selects that part alone, the tick toggles it */}
-        {Boolean(partsAnchorEl) &&
-          (() => {
-            const parts = props.score?.parts ?? [];
-            const partLabels = formatPartLabels(parts, t.part || 'Part');
-            const totalVisible =
-              instrumentSettings?.filter((s) => s.visible).length ?? parts.length ?? 1;
+        {props.score?.parts?.map((part, idx) => {
+          const setting = instrumentSettings?.find((s) => s.partIndex === idx);
+          const isVisible = setting ? setting.visible : true;
+          const totalVisible =
+            instrumentSettings?.filter((s) => s.visible).length ?? props.score?.parts?.length ?? 1;
+          const isLastVisible = isVisible && totalVisible <= 1;
+          const isActive = activeViewId === part.id;
 
-            return parts.map((part, idx) => {
-              const setting = instrumentSettings?.find((s) => s.partIndex === idx);
-              const isVisible = setting ? setting.visible : true;
-              const isLastVisible = isVisible && totalVisible <= 1;
-              const isActive = activeViewId === part.id;
-
-              return (
-                <MenuItem
-                  key={part.id ?? idx}
-                  onClick={() => {
-                    selectView(part.id);
-                    setPartsAnchorEl(null);
-                  }}
-                  sx={{
-                    py: 0.9,
-                    px: 1.5,
-                    gap: 1.5,
-                    borderRadius: '6px',
-                    color: 'text.primary',
-                    '&:hover': { bgcolor: 'rgba(0,0,0,0.04)' },
-                  }}
-                >
-                  <Box
-                    component="span"
-                    onClick={(e) => {
-                      // The tick is the old multi-select: it adds or removes this part from
-                      // whatever is on screen, rather than jumping to its own view.
-                      e.stopPropagation();
-                      if (!isLastVisible) onTogglePartVisibility?.(idx);
-                    }}
-                    sx={{
-                      width: 18,
-                      height: 18,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderRadius: '4px',
-                      color: isVisible ? 'primary.main' : 'transparent',
-                      cursor: isLastVisible ? 'not-allowed' : 'pointer',
-                      '&:hover': { bgcolor: isLastVisible ? 'transparent' : 'rgba(0,0,0,0.06)' },
-                    }}
-                  >
-                    <HeroIcon icon={Check} sx={{ fontSize: 16 }} />
-                  </Box>
-                  <Typography variant="body2" fontWeight={isActive ? 700 : 400} sx={{ flex: 1 }}>
-                    {partLabels[idx] || part.name || `${t.part || 'Part'} ${idx + 1}`}
-                  </Typography>
-                  {isActive && (
-                    <ViewSizeChip label={formatNoteSize(props.layoutConfig?.staffLineSpacing)} />
-                  )}
-                </MenuItem>
-              );
-            });
-          })()}
+          return (
+            <MenuItem
+              key={part.id ?? idx}
+              onClick={() => {
+                selectView(part.id);
+                setPartsAnchorEl(null);
+              }}
+              sx={{
+                py: 0.9,
+                px: 1.5,
+                gap: 1.5,
+                borderRadius: '6px',
+                color: 'text.primary',
+                '&:hover': { bgcolor: 'rgba(0,0,0,0.04)' },
+              }}
+            >
+              <Box
+                component="span"
+                onClick={(e) => {
+                  // The tick is the old multi-select: it adds or removes this part from
+                  // whatever is on screen, rather than jumping to its own view.
+                  e.stopPropagation();
+                  if (!isLastVisible) onTogglePartVisibility?.(idx);
+                }}
+                sx={{
+                  width: 18,
+                  height: 18,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  borderRadius: '4px',
+                  color: isVisible ? 'primary.main' : 'transparent',
+                  cursor: isLastVisible ? 'not-allowed' : 'pointer',
+                  '&:hover': { bgcolor: isLastVisible ? 'transparent' : 'rgba(0,0,0,0.06)' },
+                }}
+              >
+                <HeroIcon icon={Check} sx={{ fontSize: 16 }} />
+              </Box>
+              <Typography variant="body2" fontWeight={isActive ? 700 : 400} sx={{ flex: 1 }}>
+                {part.name || `${t.part || 'Part'} ${idx + 1}`}
+              </Typography>
+              {isActive && (
+                <ViewSizeChip label={formatNoteSize(props.layoutConfig?.staffLineSpacing)} />
+              )}
+            </MenuItem>
+          );
+        })}
 
         {isEditMode && [
           <Divider key="add-instrument-divider" sx={{ my: 0.5 }} />,
@@ -2052,7 +1959,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
               overflow: 'hidden',
             }}
           >
-            <Tooltip title={isPlaying ? t.pause : isPaused ? t.resume : t.playTooltip}>
+            <Tooltip title={isPlaying ? 'Pause' : isPaused ? 'Resume' : t.playTooltip}>
               <IconButton
                 size="small"
                 onClick={() => (isPlaying ? onPause?.() : onPlay?.())}
@@ -2144,7 +2051,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
             <Tooltip title={t.pageTurnerTitle || 'Smart Page Turner'}>
               <IconButton
                 size="small"
-                onClick={() => handlePremiumAction(() => onOpenPageTurner?.(), t.pageTurnerTitle)}
+                onClick={() => handlePremiumAction(() => onOpenPageTurner?.(), 'Smart Page Turner')}
                 data-testid="page-turner-button-playback-only"
                 sx={{
                   width: 32,
@@ -2216,7 +2123,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                   overflow: 'hidden',
                 }}
               >
-                <Tooltip title={isPlaying ? t.pause : isPaused ? t.resume : t.playTooltip}>
+                <Tooltip title={isPlaying ? 'Pause' : isPaused ? 'Resume' : t.playTooltip}>
                   <IconButton
                     size="small"
                     data-analytics-label={isPlaying ? 'playback_pause' : 'playback_play'}
@@ -2315,7 +2222,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                   <IconButton
                     size="small"
                     onClick={() =>
-                      handlePremiumAction(() => onOpenPageTurner?.(), t.pageTurnerTitle)
+                      handlePremiumAction(() => onOpenPageTurner?.(), 'Smart Page Turner')
                     }
                     data-testid="page-turner-button"
                     data-analytics-label="smart_page_turner"
@@ -2487,11 +2394,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                 }}
               >
                 {isEditMode && (
-                  <Tooltip
-                    title={showKeyboard ? t.hideKeyboard : t.showKeyboard}
-                    placement="right"
-                    disableInteractive
-                  >
+                  <Tooltip title={showKeyboard ? t.hideKeyboard : t.showKeyboard} placement="right">
                     <IconButton
                       size="small"
                       onClick={onToggleKeyboard}
@@ -2503,28 +2406,6 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                       }}
                     >
                       <LucideIcon icon={KeyboardIcon} sx={{ fontSize: 16 }} />
-                    </IconButton>
-                  </Tooltip>
-                )}
-                {isEditMode && onToggleQuickActionsHidden && (
-                  <Tooltip
-                    title={quickActionsHidden ? t.quickActionsShow : t.quickActionsHide}
-                    placement="right"
-                    disableInteractive
-                  >
-                    <IconButton
-                      size="small"
-                      onClick={onToggleQuickActionsHidden}
-                      aria-label={quickActionsHidden ? t.quickActionsShow : t.quickActionsHide}
-                      aria-pressed={!quickActionsHidden}
-                      data-analytics-label="toggle_quick_actions"
-                      sx={{
-                        width: 30,
-                        height: 30,
-                        color: !quickActionsHidden ? 'primary.main' : 'text.secondary',
-                      }}
-                    >
-                      <LucideIcon icon={QuickActionsIcon} sx={{ fontSize: 16 }} />
                     </IconButton>
                   </Tooltip>
                 )}
@@ -2592,7 +2473,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                     <IconButton
                       size="small"
                       onClick={() =>
-                        handlePremiumAction(() => onOpenPageTurner?.(), t.pageTurnerTitle)
+                        handlePremiumAction(() => onOpenPageTurner?.(), 'Smart Page Turner')
                       }
                       data-testid="page-turner-button-rail"
                       data-analytics-label="smart_page_turner"
@@ -2789,10 +2670,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                 <TextField
                   inputRef={searchInputRef}
                   value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    if (e.target.value) setIsCustomizingPalette(false);
-                  }}
+                  onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={t.searchMenusPlaceholder}
                   variant="outlined"
                   size="small"
@@ -2853,86 +2731,6 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                     ),
                   }}
                 />
-                {/* Restore quick note bar button when user hid it */}
-                {isEditMode && !isKidsMode && !showNoteInputStrip && (
-                  <Tooltip title={t.showQuickNoteBar || 'Show quick note bar'}>
-                    <IconButton
-                      size="small"
-                      aria-label={t.showQuickNoteBar || 'Show quick note bar'}
-                      data-analytics-label="show_note_input_strip"
-                      onClick={() => {
-                        toggleNoteInputStrip();
-                        trackViewerEvent('note_input_strip_toggle', { visible: true });
-                      }}
-                      sx={{
-                        flexShrink: 0,
-                        borderRadius: '8px',
-                        border: '1px solid',
-                        borderColor: 'divider',
-                        color: 'text.secondary',
-                        '&:hover': {
-                          borderColor: 'primary.main',
-                          color: 'primary.main',
-                          bgcolor: 'action.hover',
-                        },
-                      }}
-                    >
-                      <HeroIcon icon={MusicNote} sx={{ fontSize: 16 }} />
-                    </IconButton>
-                  </Tooltip>
-                )}
-                {/* Customize palette buttons toggle */}
-                {isEditMode && !isKidsMode && activeTab !== 'tab' && (
-                  <Tooltip
-                    title={
-                      isCustomizingPalette
-                        ? t.doneCustomizingPalette || 'Done customizing'
-                        : t.customizePaletteButtons || 'Customize palette buttons'
-                    }
-                  >
-                    <IconButton
-                      size="small"
-                      aria-label={
-                        isCustomizingPalette
-                          ? t.doneCustomizingPalette || 'Done customizing'
-                          : t.customizePaletteButtons || 'Customize palette buttons'
-                      }
-                      aria-pressed={isCustomizingPalette}
-                      data-analytics-label="toggle_customize_palette"
-                      onClick={toggleCustomizePalette}
-                      sx={{
-                        flexShrink: 0,
-                        position: 'relative',
-                        borderRadius: '8px',
-                        border: '1px solid',
-                        borderColor: isCustomizingPalette ? 'primary.main' : 'divider',
-                        bgcolor: isCustomizingPalette ? 'rgba(51, 168, 84, 0.12)' : 'transparent',
-                        color: isCustomizingPalette ? 'primary.main' : 'text.secondary',
-                        '&:hover': {
-                          borderColor: 'primary.main',
-                          color: 'primary.main',
-                          bgcolor: 'action.hover',
-                        },
-                      }}
-                    >
-                      <HeroIcon icon={AdjustmentsHorizontalIcon} sx={{ fontSize: 17 }} />
-                      {!isCustomizingPalette && hiddenPaletteButtons.size > 0 && (
-                        <Box
-                          aria-hidden
-                          sx={{
-                            position: 'absolute',
-                            top: 3,
-                            right: 3,
-                            width: 6,
-                            height: 6,
-                            borderRadius: '50%',
-                            bgcolor: 'primary.main',
-                          }}
-                        />
-                      )}
-                    </IconButton>
-                  </Tooltip>
-                )}
                 {/* Floating over the score, the panel needs its own way to get out of the way. */}
                 {floatSubmenu && (
                   <IconButton
@@ -2991,14 +2789,6 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                       isPremium={isPremiumUser}
                       isFeaturePremium={isFeaturePremium}
                       onPremiumAction={handlePremiumAction}
-                      hiddenItemIds={hiddenPaletteButtons}
-                      pinnedItemIds={pinnedPaletteButtons}
-                      activeProfile={activeProfile}
-                      isCustomizing={isEditMode && isCustomizingPalette}
-                      onToggleCustomize={isEditMode ? toggleCustomizePalette : undefined}
-                      onToggleHideItem={toggleHiddenPaletteButton}
-                      onTogglePinItem={togglePinnedPaletteButton}
-                      onResetHidden={resetHiddenPaletteButtons}
                     />
                   ) : activeTab === 'tab' ? (
                     <GuitarTab
@@ -3026,14 +2816,6 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                       isPremium={isPremiumUser}
                       isFeaturePremium={isFeaturePremium}
                       onPremiumAction={handlePremiumAction}
-                      hiddenItemIds={hiddenPaletteButtons}
-                      pinnedItemIds={pinnedPaletteButtons}
-                      activeProfile={activeProfile}
-                      isCustomizing={isEditMode && isCustomizingPalette}
-                      onToggleCustomize={isEditMode ? toggleCustomizePalette : undefined}
-                      onToggleHideItem={toggleHiddenPaletteButton}
-                      onTogglePinItem={togglePinnedPaletteButton}
-                      onResetHidden={resetHiddenPaletteButtons}
                     />
                   )}
                 </>
@@ -3113,14 +2895,13 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                 }}
               >
                 <Tooltip
-                  disableTouchListener
                   title={
                     isPlaying
-                      ? t.pause
+                      ? 'Pause'
                       : isPaused
-                        ? t.resume
+                        ? 'Resume'
                         : isLearningMode
-                          ? t.playPracticeSession
+                          ? 'Play Practice Session'
                           : t.playTooltip
                   }
                 >
@@ -3152,7 +2933,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                   </IconButton>
                 </Tooltip>
                 {(isPlaying || isPaused) && (
-                  <Tooltip title={t.stopTooltip} disableTouchListener>
+                  <Tooltip title={t.stopTooltip}>
                     <IconButton
                       size="small"
                       onClick={() => onStop?.()}
@@ -3232,7 +3013,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                   <IconButton
                     size="small"
                     onClick={() =>
-                      handlePremiumAction(() => onOpenPageTurner?.(), t.pageTurnerTitle)
+                      handlePremiumAction(() => onOpenPageTurner?.(), 'Smart Page Turner')
                     }
                     data-testid="page-turner-button"
                     sx={{
@@ -3276,7 +3057,6 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
           {isPlaying || isPaused ? (
             <PlaybackTimeline
               currentTime={playbackTime}
-              subscribePlaybackTime={subscribePlaybackTime}
               duration={totalDuration}
               onSeek={onSeek}
               trackedNotes={trackedNotes}
@@ -3750,14 +3530,6 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                           isPremium={isPremiumUser}
                           isFeaturePremium={isFeaturePremium}
                           onPremiumAction={handlePremiumAction}
-                          hiddenItemIds={hiddenPaletteButtons}
-                          pinnedItemIds={pinnedPaletteButtons}
-                          activeProfile={activeProfile}
-                          isCustomizing={isEditMode && isCustomizingPalette}
-                          onToggleCustomize={isEditMode ? toggleCustomizePalette : undefined}
-                          onToggleHideItem={toggleHiddenPaletteButton}
-                          onTogglePinItem={togglePinnedPaletteButton}
-                          onResetHidden={resetHiddenPaletteButtons}
                         />
                       </Box>
                     ) : activeTab === 'tab' ? (
@@ -3786,14 +3558,6 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                         isPremium={isPremiumUser}
                         isFeaturePremium={isFeaturePremium}
                         onPremiumAction={handlePremiumAction}
-                        hiddenItemIds={hiddenPaletteButtons}
-                        pinnedItemIds={pinnedPaletteButtons}
-                        activeProfile={activeProfile}
-                        isCustomizing={isEditMode && isCustomizingPalette}
-                        onToggleCustomize={isEditMode ? toggleCustomizePalette : undefined}
-                        onToggleHideItem={toggleHiddenPaletteButton}
-                        onTogglePinItem={togglePinnedPaletteButton}
-                        onResetHidden={resetHiddenPaletteButtons}
                       />
                     )}
                   </Box>

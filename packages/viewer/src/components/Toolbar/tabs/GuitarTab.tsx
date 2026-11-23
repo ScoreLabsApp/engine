@@ -2,7 +2,6 @@ import { Box, Divider, IconButton, Typography } from '@mui/material';
 import React from 'react';
 
 import { HarmonicType } from '../../../../models/types';
-import type { ViewerTranslationKey } from '../../../i18n/translations/en';
 import { NoteInputToolbarProps } from '../NoteInputToolbarProps';
 import { PaletteToggleButton } from '../PaletteButtons';
 
@@ -116,7 +115,6 @@ function TabPositionControls({
 export interface GuitarTabProps extends NoteInputToolbarProps {
   orientation: 'horizontal' | 'vertical';
   onPremiumAction?: (action: () => void, feature: string) => void;
-  t: ViewerTranslationKey;
 }
 
 export const GuitarTab: React.FC<GuitarTabProps> = (props) => {

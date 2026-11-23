@@ -47,11 +47,4 @@ describe('MusicXMLParser .mxl unzip limit', () => {
       /unzips to more than 10000 bytes/,
     );
   });
-
-  it('decodes multi-chunk UTF-8 scores without allocating a single joined ArrayBuffer', async () => {
-    const repeated = '<!-- Clarinetto in Si♭ / Trombe in B♭ — ♫ -->'.repeat(4000);
-    const largeUtf8Score = SCORE.replace('<work>', `${repeated}<work>`);
-    const xml = await MusicXMLParser.getXMLFromBinary(await mxl(largeUtf8Score), new DOMParser());
-    expect(xml).toBe(largeUtf8Score);
-  });
 });

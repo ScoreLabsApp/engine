@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, SwapVert, Undo } from '@mui/icons-material';
+import { ChevronLeft, ChevronRight, Undo } from '@mui/icons-material';
 import { Box, Divider, IconButton, Paper, Typography } from '@mui/material';
 import React, { forwardRef, useEffect, useMemo, useRef } from 'react';
 
@@ -31,10 +31,6 @@ interface VirtualKeyboardProps {
   chordMode?: boolean;
   onChordModeChange?: (chordMode: boolean) => void;
   onStepSelection?: (direction: -1 | 1) => void;
-  /** Label of the currently active staff (e.g. "Treble" / "Bass") for multi-staff scores. */
-  activeStaffLabel?: string;
-  /** Switches focus to the next staff (e.g. Treble ↔ Bass) at the same beat. */
-  onSwitchStaff?: () => void;
   onUndo?: () => void;
   canUndo?: boolean;
 }
@@ -81,8 +77,6 @@ export const VirtualKeyboard = forwardRef<HTMLDivElement, VirtualKeyboardProps>(
       chordMode = false,
       onChordModeChange,
       onStepSelection,
-      activeStaffLabel,
-      onSwitchStaff,
       onUndo,
       canUndo = true,
     },
@@ -289,21 +283,6 @@ export const VirtualKeyboard = forwardRef<HTMLDivElement, VirtualKeyboardProps>(
                   sx={pillBtnSx(chordMode)}
                 >
                   <span>{t.keyboardChordMode}</span>
-                </Box>
-              )}
-
-              {onSwitchStaff && (
-                <Box
-                  component="button"
-                  type="button"
-                  aria-label={t.switchStaff}
-                  title={`${t.switchStaff} (Alt+↑/↓)`}
-                  data-analytics-label="vk_switch_staff"
-                  onClick={onSwitchStaff}
-                  sx={pillBtnSx(false)}
-                >
-                  <SwapVert sx={{ fontSize: 17 }} />
-                  {activeStaffLabel && <span>{activeStaffLabel}</span>}
                 </Box>
               )}
 

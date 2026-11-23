@@ -1,48 +1,21 @@
 {
   "name": "@scorelabs/viewer",
-  "version": "1.7.0",
-  "description": "Open-source music notation renderer for the web: render MusicXML as engraved sheet music on canvas, with playback, editing, MIDI input and MusicXML, MIDI, PDF and MP3 export.",
-  "license": "AGPL-3.0-only",
-  "author": "ScoreLabs <support@scorelabs.app> (https://scorelabs.app)",
-  "homepage": "https://github.com/ScoreLabsApp/engine/tree/main/packages/viewer#readme",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/ScoreLabsApp/engine.git",
-    "directory": "packages/viewer"
-  },
-  "bugs": {
-    "url": "https://github.com/ScoreLabsApp/engine/issues"
-  },
-  "keywords": [
-    "music",
-    "music-notation",
-    "sheet-music",
-    "score-renderer",
-    "musicxml",
-    "musicxml-viewer",
-    "music-engraving",
-    "canvas",
-    "react",
-    "midi",
-    "playback",
-    "score-editor",
-    "notation",
-    "open-source"
-  ],
+  "version": "1.6.3",
+  "description": "Canvas-based music score viewer",
+  "license": "SEE LICENSE IN README.md",
   "type": "module",
   "main": "./dist/score-viewer.umd.cjs",
   "module": "./dist/score-viewer.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
       "import": "./dist/score-viewer.js",
-      "require": "./dist/score-viewer.umd.cjs"
+      "require": "./dist/score-viewer.umd.cjs",
+      "types": "./dist/index.d.ts"
     }
   },
   "files": [
-    "dist",
-    "docs/screenshots"
+    "dist"
   ],
   "scripts": {
     "dev": "vite",
@@ -59,7 +32,7 @@
     "test:visual:ui": "playwright test --ui",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "preversion": "npm run lint",
+    "preversion": "npm run build && npm run lint",
     "postversion": "git push && git push --tags",
     "release:patch": "npm version patch && npm publish --access public",
     "release:minor": "npm version minor && npm publish --access public",
@@ -72,9 +45,7 @@
     "bench:musicxml": "MUSICXML_BENCH=1 vitest run bench/musicxml.bench.test.ts",
     "bench:follower": "FOLLOWER_BENCH=1 vitest run bench/follower.bench.test.ts",
     "bench:edit": "tsx scripts/bench-edit.ts",
-    "bench:interaction": "tsx scripts/bench-interaction.ts",
-    "bench:bundle": "tsx scripts/bench-bundle.ts",
-    "prepublishOnly": "npm run build:lib && node scripts/check-pack.mjs"
+    "bench:interaction": "tsx scripts/bench-interaction.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",
@@ -113,9 +84,9 @@
     "pdfjs-dist": "^4.10.38",
     "seedrandom": "^2.4.4",
     "soundfont-player": "^0.12.0",
-    "spessasynth_lib": "^4.4.10",
     "three": "^0.187.0",
-    "tone": "^15.1.22"
+    "tone": "^15.1.22",
+    "ts-node": "^10.9.2"
   },
   "peerDependencies": {
     "@emotion/react": "^11.14.0",

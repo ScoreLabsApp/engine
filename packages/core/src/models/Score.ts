@@ -65,11 +65,6 @@ export interface MovementInfo {
   movementTitle?: string;
 }
 
-const staffTimeSigChangesCache = new WeakMap<
-  readonly Measure[],
-  { idx: number; ts: TimeSignature }[]
->();
-
 export class Score {
   public readonly measureMetadata: MeasureMetadata[];
 
@@ -514,22 +509,13 @@ export class Score {
     return this.getFirstPart()?.getFirstStaff()?.getMeasureCount() ?? 0;
   }
 
-  private _movements?: MovementInfo[];
-  private _allStaves?: { partIndex: number; staffIndex: number; staff: Staff }[];
-
   /**
    * Returns a list of movements in the score.
    * If no explicit movements are defined, returns a single movement spanning the whole score.
    */
   getMovements(): MovementInfo[] {
-    if (this._movements !== undefined) return this._movements;
-
     const totalMeasures = this.getMeasureCount();
-
-    if (totalMeasures === 0) {
-      this._movements = [];
-      return this._movements;
-    }
+    if (totalMeasures === 0) return [];
 
     const startIndices: number[] = [0];
 
@@ -541,7 +527,7 @@ export class Score {
       }
     }
 
-    const movements = startIndices.map((startIdx, i) => {
+    return startIndices.map((startIdx, i) => {
       const nextStartIdx = startIndices[i + 1] ?? totalMeasures;
       const meta = this.measureMetadata[startIdx];
       return {
@@ -552,8 +538,6 @@ export class Score {
         movementTitle: meta?.movementTitle,
       };
     });
-    this._movements = movements;
-    return movements;
   }
 
   /**
@@ -754,23 +738,12 @@ export class Score {
    * follows the score, which is what makes the field absent in every ordinary score.
    */
   static staffTimeSignatureAt(staff: Staff, measureIndex: number): TimeSignature | undefined {
-    let changes = staffTimeSigChangesCache.get(staff.measures);
+    let own: TimeSignature | undefined;
 
-    if (changes === undefined) {
-      changes = [];
-      for (let i = 0; i < staff.measures.length; i++) {
-        const ts = staff.measures[i]?.timeSignature;
-        if (ts) changes.push({ idx: i, ts });
-      }
-      staffTimeSigChangesCache.set(staff.measures, changes);
+    for (let i = 0; i <= measureIndex && i < staff.measures.length; i++) {
+      if (staff.measures[i]?.timeSignature) own = staff.measures[i].timeSignature;
     }
-
-    if (changes.length === 0) return undefined;
-
-    for (let i = changes.length - 1; i >= 0; i--) {
-      if (changes[i].idx <= measureIndex) return changes[i].ts;
-    }
-    return undefined;
+    return own;
   }
 
   getMeasureMetadataAt(measureIndex: number): MeasureMetadata {
@@ -897,8 +870,6 @@ export class Score {
   }
 
   getAllStaves(): { partIndex: number; staffIndex: number; staff: Staff }[] {
-    if (this._allStaves !== undefined) return this._allStaves;
-
     const result: { partIndex: number; staffIndex: number; staff: Staff }[] = [];
     this.parts.forEach((part, partIndex) => {
       // Mirrors are filled in with their source's measures here, so layout, rendering and
@@ -908,7 +879,6 @@ export class Score {
         result.push({ partIndex, staffIndex, staff });
       });
     });
-    this._allStaves = result;
     return result;
   }
 
@@ -3380,119 +3350,6 @@ export class Score {
       this.showOriginalPdf,
       this.isConcertPitch,
       this.stageLayout,
-    );
-  }
-
-  /**
-   * Marks (or unmarks) a measure as a pickup/anacrusis bar and adjusts its rests so its
-   * written length matches `pickupDurationQuarters` (when enabling) or the full meter
-   * (when disabling).
-   */
-  withPickupMeasure(
-    measureIndex: number,
-    isPickup: boolean,
-    pickupDurationQuarters?: number,
-  ): Score {
-    const ts = this.getTimeSignatureAt(measureIndex);
-    const barQuarters = (ts.beats * 4) / ts.beatType;
-    const targetQuarters =
-      isPickup &&
-      typeof pickupDurationQuarters === 'number' &&
-      pickupDurationQuarters > 0 &&
-      pickupDurationQuarters < barQuarters - 0.001
-        ? pickupDurationQuarters
-        : undefined;
-
-    const updated = this.withMeasureMetadata(measureIndex, { isPickup });
-
-    const fitVoiceToPickup = (
-      measure: Measure,
-      voice: NoteSet[],
-      target: number,
-      measureTs: TimeSignature,
-    ): NoteSet[] => {
-      if (voice.length === 0 || voice.every((ns) => ns.isRest)) {
-        return measure.decomposeToRests(target, 0, measureTs);
-      }
-
-      const next = [...voice];
-      let total = next.reduce((sum, ns) => sum + ns.getDurationValue(), 0);
-
-      while (total > target + 0.001 && next.length > 0 && next[next.length - 1].isRest) {
-        const last = next.pop()!;
-        total -= last.getDurationValue();
-        if (total < target - 0.001) {
-          next.push(...measure.decomposeToRests(target - total, total, measureTs));
-          total = target;
-          break;
-        }
-      }
-      if (total < target - 0.001) {
-        next.push(...measure.decomposeToRests(target - total, total, measureTs));
-      }
-      return next;
-    };
-
-    const newParts = updated.parts.map((part) => {
-      const newStaves = part.staves.map((staff) => {
-        if (staff.isMirror) return staff;
-        const measure = staff.measures[measureIndex];
-        if (!measure) return staff;
-
-        let nextMeasure = measure.withPickup(isPickup);
-        const measureTs = nextMeasure.timeSignature ?? ts;
-
-        if (isPickup && targetQuarters !== undefined) {
-          const voiceCount = Math.max(1, nextMeasure.voices.length);
-          const newVoices: NoteSet[][] = [];
-
-          for (let v = 0; v < voiceCount; v++) {
-            const voice = nextMeasure.voices[v] ?? [];
-            newVoices.push(fitVoiceToPickup(nextMeasure, voice, targetQuarters, measureTs));
-          }
-          nextMeasure = nextMeasure.withVoices(newVoices).autoBeam(measureTs);
-        } else if (!isPickup) {
-          const voiceCount = Math.max(1, nextMeasure.voices.length);
-
-          for (let v = 0; v < voiceCount; v++) {
-            nextMeasure = nextMeasure.ensureIsValid(v, measureTs);
-          }
-          nextMeasure = nextMeasure.autoBeam(measureTs);
-        }
-
-        const newMeasures = [...staff.measures];
-        newMeasures[measureIndex] = nextMeasure;
-        return staff.withMeasures(newMeasures);
-      });
-      return part.withStaves(newStaves);
-    });
-
-    return new Score(
-      updated.title,
-      updated.composer,
-      updated.keySignature,
-      newParts,
-      updated.bpm,
-      updated.tempoDuration,
-      updated.copyright,
-      updated.lyricist,
-      updated.swing,
-      updated.subtitle,
-      updated.genre,
-      updated.tempoText,
-      updated.tempoDotCount,
-      updated.layoutConfig,
-      updated.measureMetadata,
-      updated.arranger,
-      updated.hasCoverPage,
-      updated.date,
-      updated.dedication,
-      updated.scoreViews,
-      updated.staffGroups,
-      updated.mixer,
-      updated.showOriginalPdf,
-      updated.isConcertPitch,
-      updated.stageLayout,
     );
   }
 

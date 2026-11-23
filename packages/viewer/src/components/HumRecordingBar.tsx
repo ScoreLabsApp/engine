@@ -3,8 +3,6 @@ import { Box, Button, Paper, Typography } from '@mui/material';
 
 import { useTranslation } from '../contexts/LanguageContext';
 import { TranscribeStatus } from '../hooks/useTranscribeMidi';
-import { pickPlural } from '../i18n/plural';
-import { fillTemplate } from '../utils/kidsBlockText';
 
 interface HumRecordingBarProps {
   status: TranscribeStatus;
@@ -29,7 +27,7 @@ export function HumRecordingBar({
   capturedCount,
   onStop,
 }: HumRecordingBarProps): React.JSX.Element {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
   const isCountIn = status === 'count-in';
   const countdown = Math.max(1, beatsPerMeasure - beat);
   const beatInBar = isCountIn
@@ -77,14 +75,8 @@ export function HumRecordingBar({
         </Typography>
         <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
           {isCountIn
-            ? t.humStartingIn
-            : fillTemplate(
-                pickPlural(language, capturedCount, t.humBarNotesOne, t.humBarNotesMany),
-                {
-                  bar: barNumber,
-                  count: capturedCount,
-                },
-              )}
+            ? 'Starting in…'
+            : `Bar ${barNumber} · ${capturedCount} ${capturedCount === 1 ? 'note' : 'notes'}`}
         </Typography>
       </Box>
 

@@ -15,12 +15,6 @@ export interface MetronomeOptions {
   accentNote?: string;
   /** Note played on the other beats. */
   beatNote?: string;
-  /**
-   * `'membrane'` (default): low pitched drum pulse (good for MIDI keyboard).
-   * `'click'`: ultra-short (~14 ms) high-frequency woodblock tick (2.4–3.2 kHz),
-   * well above vocal fundamentals so phone speaker bleed never corrupts pitch detection.
-   */
-  sound?: 'membrane' | 'click';
 }
 
 export interface MetronomeStartOptions {
@@ -51,11 +45,10 @@ const LOOKAHEAD_SECONDS = 0.12;
 const PUMP_INTERVAL_MS = 25;
 
 export class Metronome {
-  private synth: Tone.MembraneSynth | Tone.Synth | null = null;
+  private synth: Tone.MembraneSynth | null = null;
   private pump: number | null = null;
   private readonly accentNote: string;
   private readonly beatNote: string;
-  private readonly sound: 'membrane' | 'click';
 
   private beatIndex = 0;
   private beatsPerMeasure = 4;
@@ -68,9 +61,8 @@ export class Metronome {
   private scheduledCallbacks: number[] = [];
 
   constructor(options: MetronomeOptions = {}) {
-    this.sound = options.sound ?? 'membrane';
-    this.accentNote = options.accentNote ?? (this.sound === 'click' ? 'G7' : 'C2');
-    this.beatNote = options.beatNote ?? (this.sound === 'click' ? 'D7' : 'G1');
+    this.accentNote = options.accentNote ?? 'C2';
+    this.beatNote = options.beatNote ?? 'G1';
   }
 
   start(options: MetronomeStartOptions): void {
@@ -84,17 +76,11 @@ export class Metronome {
     this.beatIndex = 0;
     this.countInFired = false;
 
-    this.synth =
-      this.sound === 'click'
-        ? new Tone.Synth({
-            oscillator: { type: 'triangle' },
-            envelope: { attack: 0.001, decay: 0.014, sustain: 0, release: 0.005 },
-          }).toDestination()
-        : new Tone.MembraneSynth({
-            pitchDecay: 0.006,
-            octaves: 2,
-            envelope: { attack: 0.001, decay: 0.12, sustain: 0 },
-          }).toDestination();
+    this.synth = new Tone.MembraneSynth({
+      pitchDecay: 0.006,
+      octaves: 2,
+      envelope: { attack: 0.001, decay: 0.12, sustain: 0 },
+    }).toDestination();
 
     this.nextBeatTime = options.startAt ?? Tone.now() + 0.06;
     // A start time already past keeps its phase: skip whole beats, not part of one.

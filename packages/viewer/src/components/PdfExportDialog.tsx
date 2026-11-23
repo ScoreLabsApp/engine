@@ -16,7 +16,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 
 import { Score } from '../../models/Score';
 import { useTranslation } from '../contexts/LanguageContext';
-import type { PdfExportOptions } from '../services/PdfService';
+import { PdfExportOptions } from '../services/PdfService';
 import { viewDisplayName } from '../utils/viewNames';
 import { BaseDialog } from './BaseDialog';
 
@@ -205,7 +205,7 @@ export function PdfExportDialog({
             size="small"
             disabled={copies <= 0}
             onClick={() => changeCopies(viewId, -1)}
-            aria-label={t.decreaseCopies}
+            aria-label="decrease copies"
             sx={{ width: 24, height: 24, border: '1px solid', borderColor: 'divider' }}
           >
             <Remove sx={{ fontSize: 14 }} />
@@ -220,7 +220,7 @@ export function PdfExportDialog({
           <IconButton
             size="small"
             onClick={() => changeCopies(viewId, 1)}
-            aria-label={t.increaseCopies}
+            aria-label="increase copies"
             sx={{ width: 24, height: 24, border: '1px solid', borderColor: 'divider' }}
           >
             <Add sx={{ fontSize: 14 }} />

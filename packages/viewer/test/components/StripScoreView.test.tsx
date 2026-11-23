@@ -42,9 +42,6 @@ if (typeof window !== 'undefined') {
     strokeText: vi.fn(),
     scale: vi.fn(),
     translate: vi.fn(),
-    setTransform: vi.fn(),
-    clip: vi.fn(),
-    rect: vi.fn(),
     save: vi.fn(),
     restore: vi.fn(),
     fillRect: vi.fn(),
@@ -84,9 +81,6 @@ vi.mock('../../src/contexts/WorkspaceContext', () => ({
   useWorkspace: () => ({
     user: null,
     isOwner: true,
-    hiddenPaletteButtons: new Set<string>(),
-    toggleHiddenPaletteButton: vi.fn(),
-    resetHiddenPaletteButtons: vi.fn(),
   }),
 }));
 
@@ -236,79 +230,5 @@ describe('Strip Mode UI & Interactions', () => {
     } finally {
       Object.defineProperty(window, 'devicePixelRatio', { value: prevDpr, configurable: true });
     }
-  });
-
-  it('hides the cover page automatically when switching ScoreCanvas to ViewMode.Strip and restores it in Flow view', () => {
-    const scoreWithCover = score.withHasCoverPage(true);
-    const onUpdateScore = vi.fn();
-
-    const dummyCtx = document.createElement('canvas').getContext('2d')!;
-    const fillTextMock = dummyCtx.fillText as ReturnType<typeof vi.fn>;
-    fillTextMock.mockClear();
-
-    const { rerender } = render(
-      <Wrapper>
-        <ScoreCanvas
-          score={scoreWithCover}
-          onUpdateScore={onUpdateScore}
-          viewMode={ViewMode.Flow}
-          initialEditMode={true}
-          zoomLevel={1}
-          onZoomIn={vi.fn()}
-          onZoomOut={vi.fn()}
-          onResetZoom={vi.fn()}
-          onTranspose={vi.fn()}
-          onAbout={vi.fn()}
-        />
-      </Wrapper>,
-    );
-
-    const flowTexts = fillTextMock.mock.calls.map((c) => String(c[0]));
-    expect(flowTexts).toContain('Strip Mode Score');
-
-    fillTextMock.mockClear();
-
-    rerender(
-      <Wrapper>
-        <ScoreCanvas
-          score={scoreWithCover}
-          onUpdateScore={onUpdateScore}
-          viewMode={ViewMode.Strip}
-          initialEditMode={true}
-          zoomLevel={1}
-          onZoomIn={vi.fn()}
-          onZoomOut={vi.fn()}
-          onResetZoom={vi.fn()}
-          onTranspose={vi.fn()}
-          onAbout={vi.fn()}
-        />
-      </Wrapper>,
-    );
-
-    const stripTexts = fillTextMock.mock.calls.map((c) => String(c[0]));
-    expect(stripTexts).not.toContain('Strip Mode Score');
-    expect(onUpdateScore).not.toHaveBeenCalled();
-
-    fillTextMock.mockClear();
-
-    rerender(
-      <Wrapper>
-        <ScoreCanvas
-          score={scoreWithCover}
-          onUpdateScore={onUpdateScore}
-          viewMode={ViewMode.Flow}
-          initialEditMode={true}
-          zoomLevel={1}
-          onZoomIn={vi.fn()}
-          onZoomOut={vi.fn()}
-          onResetZoom={vi.fn()}
-          onTranspose={vi.fn()}
-          onAbout={vi.fn()}
-        />
-      </Wrapper>,
-    );
-
-    const restoredFlowTexts = fillTextMock.mock.calls.map((c) => String(c[0]));
-    expect(restoredFlowTexts).toContain('Strip Mode Score');
   });
 });

@@ -23,17 +23,10 @@ interface TimeSignatureDialogProps {
   open: boolean;
   onClose: () => void;
   /** `partOnly` asks for the meter on the selected instrument alone — polymeter. */
-  onSave: (
-    timeSignature: TimeSignature,
-    isPickup?: boolean,
-    partOnly?: boolean,
-    pickupDurationQuarters?: number,
-  ) => void;
+  onSave: (timeSignature: TimeSignature, isPickup?: boolean, partOnly?: boolean) => void;
   currentTimeSignature?: TimeSignature;
   showPickupToggle?: boolean;
   currentIsPickup?: boolean;
-  /** Written duration (in quarter notes) of the pickup measure, when already a pickup. */
-  currentPickupDurationQuarters?: number;
   /**
    * The selected instrument, when there is one. Offering polymeter needs a part to give the
    * meter to, so without this the option is not shown.
@@ -48,17 +41,6 @@ interface TimeSignatureDialogProps {
 /** A bar's length in quarter notes. */
 const barLength = (beats: number, beatType: number) => (beats * 4) / beatType;
 
-/** Candidate pickup durations in quarter notes with readable fractional labels. */
-const PICKUP_DURATION_OPTIONS: { quarters: number; label: string }[] = [
-  { quarters: 0.25, label: '1/16' },
-  { quarters: 0.5, label: '1/8' },
-  { quarters: 0.75, label: '3/16' },
-  { quarters: 1, label: '1/4' },
-  { quarters: 1.5, label: '3/8' },
-  { quarters: 2, label: '1/2' },
-  { quarters: 3, label: '3/4' },
-];
-
 /**
  * The meters worth one click.
  *
@@ -71,13 +53,9 @@ const PRESETS: { beats: number; beatType: number; symbol?: 'common' | 'cut' }[] 
   { beats: 4, beatType: 4 },
   { beats: 3, beatType: 4 },
   { beats: 2, beatType: 4 },
-  { beats: 3, beatType: 8 },
   { beats: 6, beatType: 8 },
   { beats: 9, beatType: 8 },
   { beats: 12, beatType: 8 },
-  { beats: 5, beatType: 4 },
-  { beats: 7, beatType: 8 },
-  { beats: 2, beatType: 2 },
   { beats: 4, beatType: 4, symbol: 'common' },
   { beats: 2, beatType: 2, symbol: 'cut' },
 ];
@@ -111,7 +89,6 @@ export function TimeSignatureDialog({
   currentTimeSignature,
   showPickupToggle = false,
   currentIsPickup = false,
-  currentPickupDurationQuarters,
   partName,
   currentPartOnly = false,
   scoreTimeSignature,
@@ -129,70 +106,22 @@ export function TimeSignatureDialog({
   const [symbol, setSymbol] = useState<'common' | 'cut' | undefined>(undefined);
   const [hidden, setHidden] = useState(false);
   const [pickup, setPickup] = useState(false);
-  const [pickupQuarters, setPickupQuarters] = useState(1);
   const [partOnly, setPartOnly] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     const ts = currentTimeSignature;
-    const initBeats = ts?.beats ?? 4;
-    const initBeatType = ts?.beatType ?? 4;
-    const initBarQuarters = barLength(initBeats, initBeatType);
-    const defaultPickup = Math.min(4 / initBeatType, initBarQuarters / 2);
     setNumerator(ts ? timeSignatureNumerator(ts) : '4');
-    setBeatType(initBeatType);
+    setBeatType(ts?.beatType ?? 4);
     setSymbol(ts?.symbol === 'common' || ts?.symbol === 'cut' ? ts.symbol : undefined);
     setHidden(ts?.hidden ?? false);
     setPickup(currentIsPickup);
-    setPickupQuarters(
-      currentIsPickup &&
-        typeof currentPickupDurationQuarters === 'number' &&
-        currentPickupDurationQuarters > 0 &&
-        currentPickupDurationQuarters < initBarQuarters - 0.001
-        ? currentPickupDurationQuarters
-        : defaultPickup,
-    );
     setPartOnly(currentPartOnly && partName !== undefined);
-  }, [
-    open,
-    currentTimeSignature,
-    currentIsPickup,
-    currentPickupDurationQuarters,
-    currentPartOnly,
-    partName,
-  ]);
+  }, [open, currentTimeSignature, currentIsPickup, currentPartOnly, partName]);
 
   const groups = useMemo(() => parseNumerator(numerator), [numerator]);
   const beats = groups.reduce((sum, n) => sum + n, 0);
   const isAdditive = groups.length > 1;
-  const currentBarQuarters = beats > 0 ? barLength(beats, beatType) : 4;
-  const pickupOptions = (() => {
-    const filtered = PICKUP_DURATION_OPTIONS.filter(
-      (opt) => opt.quarters < currentBarQuarters - 0.001,
-    );
-    const unit = 4 / beatType;
-
-    if (
-      unit < currentBarQuarters - 0.001 &&
-      !filtered.some((opt) => Math.abs(opt.quarters - unit) < 0.001)
-    ) {
-      filtered.push({ quarters: unit, label: `1/${beatType}` });
-      filtered.sort((a, b) => a.quarters - b.quarters);
-    }
-    return filtered;
-  })();
-
-  // Keep pickup duration strictly shorter than the chosen bar length.
-  const effectivePickupQuarters = (() => {
-    if (pickupQuarters > 0 && pickupQuarters < currentBarQuarters - 0.001) {
-      return pickupQuarters;
-    }
-
-    const unit = 4 / beatType;
-
-    if (unit < currentBarQuarters - 0.001) return unit;
-    return pickupOptions[0]?.quarters ?? 0.5;
-  })();
 
   // Bars hold the same time in every part, so a part's own meter regroups the bar rather
   // than lengthening it: 6/8 against 3/4, never 4/4 against 3/4.
@@ -230,16 +159,14 @@ export function TimeSignatureDialog({
 
   const handleSave = () => {
     if (!isValid) return;
-    const ts = withBeatGroups(
-      { beats, beatType, hidden, symbol: effectiveSymbol ?? 'normal' },
-      isAdditive ? groups : undefined,
+    onSave(
+      withBeatGroups(
+        { beats, beatType, hidden, symbol: effectiveSymbol ?? 'normal' },
+        isAdditive ? groups : undefined,
+      ),
+      partOnly ? undefined : pickup,
+      partOnly,
     );
-
-    if (!partOnly && pickup) {
-      onSave(ts, true, false, effectivePickupQuarters);
-    } else {
-      onSave(ts, partOnly ? undefined : pickup, partOnly);
-    }
     onClose();
   };
 
@@ -421,64 +348,16 @@ export function TimeSignatureDialog({
             </Alert>
           )}
           {showPickupToggle && !partOnly && (
-            <>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={pickup}
-                    onChange={(e) => {
-                      const next = e.target.checked;
-                      setPickup(next);
-                      if (next) {
-                        const unit = 4 / beatType;
-                        setPickupQuarters(
-                          unit < currentBarQuarters - 0.001
-                            ? unit
-                            : (pickupOptions[0]?.quarters ?? 0.5),
-                        );
-                      }
-                    }}
-                    color="primary"
-                  />
-                }
-                label={<Typography variant="body2">{t.timeSignaturePickupMeasure}</Typography>}
-              />
-              {pickup && pickupOptions.length > 0 && (
-                <Box sx={{ mt: 1, pl: 0.5 }}>
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ display: 'block', mb: 0.75, fontWeight: 600 }}
-                  >
-                    {t.timeSignaturePickupDuration}
-                  </Typography>
-                  <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
-                    {pickupOptions.map((opt) => {
-                      const selected = Math.abs(effectivePickupQuarters - opt.quarters) < 0.001;
-                      return (
-                        <Button
-                          key={opt.label}
-                          size="small"
-                          variant={selected ? 'contained' : 'outlined'}
-                          onClick={() => setPickupQuarters(opt.quarters)}
-                          sx={{
-                            minWidth: 46,
-                            px: 1.25,
-                            py: 0.35,
-                            borderRadius: '8px',
-                            fontWeight: 700,
-                            fontSize: '0.78rem',
-                            textTransform: 'none',
-                          }}
-                        >
-                          {opt.label}
-                        </Button>
-                      );
-                    })}
-                  </Stack>
-                </Box>
-              )}
-            </>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={pickup}
+                  onChange={(e) => setPickup(e.target.checked)}
+                  color="primary"
+                />
+              }
+              label={<Typography variant="body2">{t.timeSignaturePickupMeasure}</Typography>}
+            />
           )}
         </Stack>
       </Stack>

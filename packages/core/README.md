@@ -2,15 +2,7 @@
 
 <img src="https://scorelabs.app/logo_green.svg" alt="ScoreLabs Logo" width="300" />
 
-Open-source core logic and models for music notation, used by [ScoreLabs](https://scorelabs.app). This package provides the foundational data structures and algorithms used across the ScoreLabs ecosystem, including the `Note` and `NoteSet` models, instrument definitions, and MusicXML importing capabilities.
-
-## Screenshots
-
-`@scorelabs/core` has no UI of its own: it is the score model behind [`@scorelabs/viewer`](https://www.npmjs.com/package/@scorelabs/viewer). These are scores parsed by its `MusicXMLParser` and rendered by the viewer.
-
-![Beethoven's Moonlight Sonata, imported from MusicXML and rendered in the ScoreLabs editor](https://cdn.jsdelivr.net/npm/@scorelabs/viewer@1.7.0/docs/screenshots/score-editor.png)
-
-![Pachelbel's Canon in D as a full score: one Score with six Parts, each with its own Staff](https://cdn.jsdelivr.net/npm/@scorelabs/viewer@1.7.0/docs/screenshots/full-score-parts.png)
+Core logic and models for ScoreLabs music notation and processing. This package provides the foundational data structures and algorithms used across the ScoreLabs ecosystem, including the `Note` and `NoteSet` models, instrument definitions, and MusicXML importing capabilities.
 
 ## Installation
 
@@ -74,18 +66,22 @@ The library is organized into two main modules:
 
 ## Development
 
-1.  **Clone the repository**: `git clone https://github.com/ScoreLabsApp/engine.git`
+1.  **Clone the repository**
 2.  **Install dependencies**: `npm install`
 3.  **Build**: `npm run build`
 
-## License
+## License & Commercial Inquiries
 
-`@scorelabs/core` is open source under the **[GNU Affero General Public License v3.0](https://github.com/ScoreLabsApp/engine/blob/main/LICENSE)**. It is free to use, study, change and share, including in your own projects, as long as those projects are released under the AGPL too, with their source code available to their users (also when they use it over a network).
+### Free for Non-Commercial Use
 
-### Commercial license
+`@scorelabs/core` is free to use for personal, educational, and open-source non-commercial projects. Anyone can parse MusicXML files and utilize the core music models without charge, as long as it is not for commercial purposes.
 
-Building a closed-source or commercial product? A commercial license lets you use `@scorelabs/core` without the AGPL's obligations, and covers the full interactive score editor (note entry, palettes, formatting, playback and export). See [COMMERCIAL.md](https://github.com/ScoreLabsApp/engine/blob/main/COMMERCIAL.md) or write to **[support@scorelabs.app](mailto:support@scorelabs.app)**.
+### Commercial Use & Licensing
 
-## Source code
+If you are a company or individual intending to use `@scorelabs/core` in a commercial, for-profit application or service, you must obtain a commercial license.
 
-`@scorelabs/core` is developed in the open at **[github.com/ScoreLabsApp/engine](https://github.com/ScoreLabsApp/engine)**. Issues and pull requests are welcome.
+### Score Editor & Viewer Licensing
+
+We also offer commercial licensing for `@scorelabs/viewer` and our full interactive score editor capabilities (rendering, note editing, palette tools, playback, and export).
+
+To discuss commercial licenses or editor integration, please contact **[support@scorelabs.app](mailto:support@scorelabs.app)**.

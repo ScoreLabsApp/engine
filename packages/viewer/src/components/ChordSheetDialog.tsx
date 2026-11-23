@@ -22,7 +22,6 @@ import {
   parseChordSheet,
 } from '../../models/types';
 import { useTranslation } from '../contexts/LanguageContext';
-import { pickPlural } from '../i18n/plural';
 import { BaseDialog } from './BaseDialog';
 
 interface ChordSheetDialogProps {
@@ -48,7 +47,7 @@ There is a house in New Orleans
  * the paste was understood before anything is imported.
  */
 export function ChordSheetDialog({ open, onClose, onImport }: ChordSheetDialogProps) {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
   const [text, setText] = useState('');
   const [includeDiagrams, setIncludeDiagrams] = useState(true);
   const [layout, setLayout] = useState<ChordSheetLayout>('tab');
@@ -172,17 +171,9 @@ export function ChordSheetDialog({ open, onClose, onImport }: ChordSheetDialogPr
               fontWeight={700}
               sx={{ mb: 0.75, display: 'block' }}
             >
-              {pickPlural(language, preview.chords.length, t.chordSheetFoundOne, t.chordSheetFound)
+              {t.chordSheetFound
                 .replace('{chords}', String(preview.chords.length))
-                .replace(
-                  '{lines}',
-                  pickPlural(
-                    language,
-                    preview.lineCount,
-                    t.chordSheetLinesOne,
-                    t.chordSheetLines,
-                  ).replace('{count}', String(preview.lineCount)),
-                )}
+                .replace('{lines}', String(preview.lineCount))}
             </Typography>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
               {preview.chords.map((chord) => (

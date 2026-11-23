@@ -74,7 +74,7 @@ function calculateMeasureRequiredWidth(
       // duration units rather than pixels, which contributed about half a pixel a segment,
       // and a `noteCount × minNoteSpacing` alternative that was the flat model the curve
       // replaces — and, being flat, was usually the larger of the two.
-      const noteCount = measure.voices.reduce((max, v) => (v.length > max ? v.length : max), 0);
+      const noteCount = Math.max(...measure.voices.map((v) => v.length), 0);
       const segments = collectSpacingSegments(
         measure,
         config,
@@ -85,52 +85,53 @@ function calculateMeasureRequiredWidth(
       );
       let req = measureRhythmicWidth(segments, config.staffLineSpacing);
 
-      // Account for lyrics, note names (when above/below), and chords in a single zero-allocation pass.
+      // Account for lyrics
       let maxLyricWidth = 0;
-      const measureNoteNames =
-        config.noteNamePlacement === 'above' || config.noteNamePlacement === 'below';
-      const nameFont = measureNoteNames ? noteNameFont(config.staffLineSpacing) : '';
-      let maxNameWidth = 0;
-
-      for (let v = 0; v < measure.voices.length; v++) {
-        const voice = measure.voices[v];
-
-        for (let k = 0; k < voice.length; k++) {
-          const ns = voice[k];
-          const lyrics = ns.allLyrics;
-
-          if (lyrics.length > 0) {
-            for (let l = 0; l < lyrics.length; l++) {
-              const totalWidth = measureText(lyrics[l].text, lyricFont) + 5;
-              if (totalWidth > maxLyricWidth) maxLyricWidth = totalWidth;
-            }
-          }
-
-          if (measureNoteNames) {
-            const names = noteNameLines(ns, staff.clef, config.noteNameStyle ?? 'alphabetical');
-
-            for (let nIdx = 0; nIdx < names.length; nIdx++) {
-              const w = measureText(names[nIdx], nameFont);
-              if (w > maxNameWidth) maxNameWidth = w;
-            }
-          }
-
-          if (ns.chord) {
-            const chordReq = measureText(ns.chord, chordFont) + 10;
-            if (chordReq > req) req = chordReq;
-          }
-        }
-      }
-
+      measure.voices.flat().forEach((n) => {
+        const lyrics = n.allLyrics;
+        lyrics.forEach((lyric) => {
+          const textWidth = measureText(lyric.text, lyricFont);
+          const totalWidth = textWidth + 5; // + padding
+          if (totalWidth > maxLyricWidth) maxLyricWidth = totalWidth;
+        });
+      });
+      // Only when there are lyrics. `Math.max(minNoteSpacing, ...)` meant that with none this
+      // was `noteCount x minNoteSpacing` — the flat model the duration curve replaced, still
+      // deciding the width of any bar with enough notes in it.
       if (maxLyricWidth > 0) {
         const lyricReq = noteCount * maxLyricWidth;
         if (lyricReq > req) req = lyricReq;
       }
 
-      if (maxNameWidth > 0) {
-        const nameReq = noteCount * (maxNameWidth + config.staffLineSpacing * 0.6);
-        if (nameReq > req) req = nameReq;
+      // Names beside the notes are read along a line, like lyrics, so a bar is widened until
+      // neighbouring names no longer touch — the widest of them, once per note. (Inside a
+      // notehead a name takes no room of its own.)
+      if (config.noteNamePlacement === 'above' || config.noteNamePlacement === 'below') {
+        const nameFont = noteNameFont(config.staffLineSpacing);
+        let maxNameWidth = 0;
+
+        for (const ns of measure.voices.flat()) {
+          const names = noteNameLines(ns, staff.clef, config.noteNameStyle ?? 'alphabetical');
+
+          for (const name of names) {
+            maxNameWidth = Math.max(maxNameWidth, measureText(name, nameFont));
+          }
+        }
+
+        if (maxNameWidth > 0) {
+          const nameReq = noteCount * (maxNameWidth + config.staffLineSpacing * 0.6);
+          if (nameReq > req) req = nameReq;
+        }
       }
+
+      // Account for chords
+      measure.voices.flat().forEach((n) => {
+        if (n.chord) {
+          const chordWidth = measureText(n.chord, chordFont);
+          const chordReq = chordWidth + 10;
+          if (chordReq > req) req = chordReq;
+        }
+      });
 
       // The clef, key and metre at the very start of the score are the system's opening
       // block, and every system is already charged `config.clefWidth` for that block.
@@ -515,50 +516,6 @@ function sameVisiblePartIndices(a?: number[], b?: number[]): boolean {
   return true;
 }
 
-const RENDER_ONLY_LAYOUT_KEYS = new Set<string>([
-  'theme',
-  'annotations',
-  'showMeasureNumbers',
-  'hideEmptyMeasureRests',
-  'showLayoutBreaks',
-  'showRangeWarnings',
-]);
-
-function sameResolvedLayoutGeometry(a?: LayoutConfig, b?: LayoutConfig): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  const keys = new Set<string>([...Object.keys(a), ...Object.keys(b)]);
-
-  for (const k of keys) {
-    if (RENDER_ONLY_LAYOUT_KEYS.has(k)) continue;
-    const va = (a as unknown as Record<string, unknown>)[k];
-    const vb = (b as unknown as Record<string, unknown>)[k];
-
-    if (va !== vb) {
-      if (typeof va === 'object' && typeof vb === 'object' && va !== null && vb !== null) {
-        if (JSON.stringify(va) !== JSON.stringify(vb)) return false;
-      } else {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-const exactScoreLayoutCache = new WeakMap<
-  Score,
-  { resolvedConfig: LayoutConfig; visiblePartIndices?: number[]; layout: ScoreLayout }
->();
-
-export interface ScoreLayoutOptions {
-  /**
-   * Stop laying out further pages as soon as any non-cover page has a system past its bottom
-   * margin. Used by `overflowsPage` so fitting a tall orchestral score does not lay out all
-   * remaining pages once page 1 already overflows.
-   */
-  stopOnOverflow?: boolean;
-}
-
 /**
  * Calculate complete score layout distributed across pages
  */
@@ -567,10 +524,7 @@ export function calculateScoreLayout(
   configRaw: LayoutConfig = DEFAULT_LAYOUT_CONFIG,
   visiblePartIndices?: number[],
   previousLayout?: ScoreLayout,
-  options?: ScoreLayoutOptions,
 ): ScoreLayout {
-  const inputScore = score;
-  const stopOnOverflow = Boolean(options?.stopOnOverflow);
   const config = resolveLayoutConfig(configRaw);
   const pages: PageLayout[] = [];
   lastLayoutStats.systemsComputed = 0;
@@ -578,23 +532,6 @@ export function calculateScoreLayout(
   lastLayoutStats.systemsMoved = 0;
   lastLayoutStats.misses = [];
   lastLayoutStats.incremental = false;
-
-  if (!stopOnOverflow) {
-    const exactCached = exactScoreLayoutCache.get(inputScore);
-
-    if (
-      exactCached &&
-      sameResolvedLayoutGeometry(exactCached.resolvedConfig, config) &&
-      sameVisiblePartIndices(exactCached.visiblePartIndices, visiblePartIndices)
-    ) {
-      lastLayoutStats.systemsReused = exactCached.layout.pages.reduce(
-        (n, p) => n + p.systemLayouts.length,
-        0,
-      );
-      lastLayoutStats.incremental = true;
-      return exactCached.layout;
-    }
-  }
 
   // Runs of empty bars are laid out as multi-bar rests when the score asks for it
   // (`RUL-M1`). A presentation of the bars, not an edit to them: the model keeps every bar.
@@ -790,9 +727,6 @@ export function calculateScoreLayout(
    *
    * The final page of a score is never justified — it ends where the music ends.
    */
-  let abortedForOverflow = false;
-  const OVERFLOW_CHECK_TOLERANCE = 0.25;
-
   const flushPage = (isLastPage: boolean): void => {
     if (pending.length === 0) return;
 
@@ -931,7 +865,7 @@ export function calculateScoreLayout(
       !!config.optimizePageTurns &&
       !last.hasSafeTurnAtEnd;
 
-    const flushedPage: PageLayout = {
+    pages.push({
       width: config.stripMode ? maxPendingWidth : config.pageWidth,
       height:
         config.pageless || config.stripMode
@@ -950,25 +884,7 @@ export function calculateScoreLayout(
         config.pageless || config.stripMode ? bottomOfLast : isFirstPage ? copyrightY : undefined,
       partHeaderName: !config.stripMode ? partHeaderName : undefined,
       voltiSubito: hasVoltiSubito ? true : undefined,
-    };
-    pages.push(flushedPage);
-
-    if (stopOnOverflow && !flushedPage.isCoverPage) {
-      const marginBottom = config.marginBottom ?? 30;
-      const copyrightLimit =
-        flushedPage.copyrightY !== undefined
-          ? flushedPage.copyrightY - config.staffLineSpacing
-          : Infinity;
-      const pageAvail = Math.min(flushedPage.height - marginBottom, copyrightLimit);
-
-      if (
-        flushedPage.systemLayouts.some(
-          (sys) => sys.y + sys.height > pageAvail + OVERFLOW_CHECK_TOLERANCE,
-        )
-      ) {
-        abortedForOverflow = true;
-      }
-    }
+    });
 
     pending = [];
     isFirstPage = false;
@@ -1026,11 +942,9 @@ export function calculateScoreLayout(
   /** Previous systems by input key; see {@link systemInputKeys}. */
   const previousByKey = new Map<string, StaffSystemLayout>();
 
-  const prevStaffGroups = previousLayout?.score?.staffGroups;
-  const nextStaffGroups = score.staffGroups;
   const sameStaffGroups =
-    prevStaffGroups === nextStaffGroups ||
-    JSON.stringify(prevStaffGroups ?? []) === JSON.stringify(nextStaffGroups ?? []);
+    JSON.stringify(previousLayout?.score?.staffGroups ?? []) ===
+    JSON.stringify(score.staffGroups ?? []);
 
   if (
     previousLayout &&
@@ -1109,23 +1023,34 @@ export function calculateScoreLayout(
   // 1. Find fully collapsed blocks (where all visible staves share the exact same multi-measure rest boundaries).
   const fullyCollapsedBlocks: { start: number; count: number }[] = [];
 
-  if (allStaves.length > 0) {
-    const firstMeasures = allStaves[0].staff.measures;
+  for (let i = 0; i < totalMeasures; i++) {
+    const activeRests = allStaves.map((s) => {
+      let rStart = -1;
+      let rCount = 0;
 
-    for (let i = 0; i < totalMeasures; i++) {
-      const count = firstMeasures[i]?.multiMeasureRestCount;
-      if (count === undefined || count < 1) continue;
+      for (let k = i; k >= 0; k--) {
+        const m = s.staff.measures[k];
 
-      let allMatch = true;
-
-      for (let j = 1; j < allStaves.length; j++) {
-        if (allStaves[j].staff.measures[i]?.multiMeasureRestCount !== count) {
-          allMatch = false;
+        if (m?.multiMeasureRestCount !== undefined) {
+          if (k + m.multiMeasureRestCount > i) {
+            rStart = k;
+            rCount = m.multiMeasureRestCount;
+          }
           break;
         }
       }
-      if (allMatch) {
-        fullyCollapsedBlocks.push({ start: i, count });
+      return { start: rStart, count: rCount };
+    });
+
+    const first = activeRests[0];
+
+    if (
+      first &&
+      first.start !== -1 &&
+      activeRests.every((r) => r.start === first.start && r.count === first.count)
+    ) {
+      if (!fullyCollapsedBlocks.find((b) => b.start === first.start)) {
+        fullyCollapsedBlocks.push({ start: first.start, count: first.count });
       }
     }
   }
@@ -1160,37 +1085,24 @@ export function calculateScoreLayout(
       continue;
     }
 
-    // Check if measure column matches previous layout at index `i`, or shifted by ±1
-    // (when a measure was inserted or deleted earlier in the score).
-    let reusedWidth: number | undefined;
+    // Check if measure is identical to previous
+    let isIdentical = !!previousScore;
 
-    if (previousScore && previousReqWidths.length > 0 && allStaves.length > 0) {
-      const firstMeasure = allStaves[0].staff.measures[i];
-      const candidates = [i, i - 1, i + 1];
-
-      for (let c = 0; c < candidates.length; c++) {
-        const prevIdx = candidates[c];
-        if (prevIdx < 0 || previousReqWidths[prevIdx] === undefined) continue;
-        if (previousStaves[0]?.staff.measures[prevIdx] !== firstMeasure) continue;
-        if (score.measureMetadata[i] !== previousScore.measureMetadata[prevIdx]) continue;
-
-        let allMatch = true;
-
-        for (let j = 1; j < allStaves.length; j++) {
-          if (allStaves[j].staff.measures[i] !== previousStaves[j]?.staff.measures[prevIdx]) {
-            allMatch = false;
+    if (isIdentical) {
+      if (score.measureMetadata[i] !== previousScore!.measureMetadata[i]) {
+        isIdentical = false;
+      } else {
+        for (let j = 0; j < allStaves.length; j++) {
+          if (allStaves[j].staff.measures[i] !== previousStaves[j]?.staff.measures[i]) {
+            isIdentical = false;
             break;
           }
-        }
-        if (allMatch) {
-          reusedWidth = previousReqWidths[prevIdx];
-          break;
         }
       }
     }
 
-    if (reusedWidth !== undefined) {
-      reqWidths.push(reusedWidth);
+    if (isIdentical && previousReqWidths[i] !== undefined) {
+      reqWidths.push(previousReqWidths[i]);
       continue;
     }
 
@@ -1290,28 +1202,6 @@ export function calculateScoreLayout(
     slotIndex[i + 1] = slotIndex[i] + (block ? 0 : 1);
   }
 
-  const unbreakableBlocks = [...fullyCollapsedBlocks, ...measureRepeatBlocks];
-  const hasHardBreakAfter = new Uint8Array(n);
-  const hasStaves = allStaves.length > 0;
-
-  for (let k = 0; k < n - 1; k++) {
-    if (
-      hasStaves &&
-      (score.measureMetadata[k]?.systemBreak ||
-        score.measureMetadata[k]?.pageBreak ||
-        score.measureMetadata[k + 1]?.movementNumber ||
-        score.measureMetadata[k + 1]?.movementTitle)
-    ) {
-      hasHardBreakAfter[k] = 1;
-    }
-  }
-
-  const reqPrefix = new Float64Array(n + 1);
-
-  for (let k = 0; k < n; k++) {
-    reqPrefix[k + 1] = reqPrefix[k] + reqWidths[k];
-  }
-
   const minBadness = new Float64Array(n + 1).fill(Infinity);
   const bestPrev = new Int32Array(n + 1).fill(-1);
   minBadness[0] = 0;
@@ -1322,15 +1212,13 @@ export function calculateScoreLayout(
       continue;
     }
 
-    let lockedBridges = 0;
-
     for (let j = i - 1; j >= 0; j--) {
-      if (j < i - 1) {
-        if (hasHardBreakAfter[j]) break;
-        if (score.measureMetadata[j]?.keepWithNext) lockedBridges++;
-      }
-
-      const hasLockedBridge = lockedBridges > 0;
+      const hasLockedBridge = (() => {
+        for (let k = j; k < i - 1; k++) {
+          if (score.measureMetadata[k]?.keepWithNext) return true;
+        }
+        return false;
+      })();
 
       if (!hasLockedBridge && slotIndex[i] - slotIndex[j] > config.measuresPerLine) {
         break;
@@ -1345,24 +1233,47 @@ export function calculateScoreLayout(
 
       // Ensure we don't break inside a fully collapsed block, or inside a measure-repeat
       // group whose sign spans more than one bar.
-      if (!skippedBreak && unbreakableBlocks.length > 0) {
-        for (const block of unbreakableBlocks) {
-          if (i > block.start && i < block.start + block.count) {
-            skippedBreak = true;
-            break;
-          }
-          if (j > block.start && j < block.start + block.count) {
-            skippedBreak = true;
-            break;
-          }
+      for (const block of [...fullyCollapsedBlocks, ...measureRepeatBlocks]) {
+        if (i > block.start && i < block.start + block.count) {
+          skippedBreak = true;
+          break;
+        }
+        if (j > block.start && j < block.start + block.count) {
+          skippedBreak = true;
+          break;
         }
       }
 
       if (skippedBreak) continue;
 
+      for (let k = j; k < i - 1; k++) {
+        if (
+          allStaves.some(
+            (_s) =>
+              score.measureMetadata[k]?.systemBreak ||
+              score.measureMetadata[k]?.pageBreak ||
+              score.measureMetadata[k + 1]?.movementNumber ||
+              score.measureMetadata[k + 1]?.movementTitle,
+          )
+        ) {
+          skippedBreak = true;
+          break;
+        }
+      }
+      if (skippedBreak) break;
+
       const avail = j === 0 ? firstSystemAvailable : otherSystemAvailable;
-      const lineReq = reqPrefix[i] - reqPrefix[j];
-      const allLockedTogether = i > j + 1 && lockedBridges === i - 1 - j;
+      let lineReq = 0;
+      for (let k = j; k < i; k++) lineReq += reqWidths[k];
+
+      const allLockedTogether =
+        i > j + 1 &&
+        (() => {
+          for (let k = j; k < i - 1; k++) {
+            if (!score.measureMetadata[k]?.keepWithNext) return false;
+          }
+          return true;
+        })();
 
       if (lineReq <= avail || allLockedTogether) {
         const space = Math.max(0, avail - lineReq);
@@ -1476,7 +1387,7 @@ export function calculateScoreLayout(
 
   let systemIndex = 0;
 
-  while (measureIndex < totalMeasures && !abortedForOverflow) {
+  while (measureIndex < totalMeasures) {
     // Check if this measure starts a hidden movement
     const currentMvt = movements.find((m) => m.startMeasureIndex === measureIndex);
 
@@ -1570,16 +1481,14 @@ export function calculateScoreLayout(
       systemMeasureCount,
       currentSystemX,
       currentSystemWidth,
-      startKeySig.accidentals ? JSON.stringify(startKeySig) : String(startKeySig.fifths),
-      `${startTimeSig.beats}/${startTimeSig.beatType}`,
+      JSON.stringify(startKeySig),
+      JSON.stringify(startTimeSig),
       startClefs.join(','),
       startMeasureNumber,
-      startStaffDistances.size === 0
-        ? ''
-        : [...startStaffDistances.entries()]
-            .sort((a, b) => a[0] - b[0])
-            .map(([k, v]) => `${k}:${v}`)
-            .join(','),
+      [...startStaffDistances.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([k, v]) => `${k}:${v}`)
+        .join(','),
     ].join('~');
 
     const computeSystemAt = (atY: number): StaffSystemLayout => {
@@ -1726,8 +1635,9 @@ export function calculateScoreLayout(
         )
       : 0;
     const systemBottomY = currentY + extraGap + systemHeight;
-    const forcePageBreak =
-      allStaves.length > 0 && Boolean(score.measureMetadata[lastMeasureInLineIdx]?.pageBreak);
+    const forcePageBreak = allStaves.some(
+      (_s) => score.measureMetadata[lastMeasureInLineIdx]?.pageBreak,
+    );
 
     // The bottom margin is the bottom of the page, not the trim. This used to break against
     // `config.pageHeight`, so a system could be laid into the margin and up to the edge of the
@@ -1878,7 +1788,7 @@ export function calculateScoreLayout(
     for (let i = 0; i < measuresInLine; i++) {
       const mIdx = measureIndex + i;
       // Standard rule: pickup measures do not increment the measure number
-      const isPickup = allStaves.length > 0 && Boolean(score.measureMetadata[mIdx]?.isPickup);
+      const isPickup = allStaves.some((_s) => score.measureMetadata[mIdx]?.isPickup);
 
       if (!isPickup) {
         nextMeasureNumber++;
@@ -1893,16 +1803,13 @@ export function calculateScoreLayout(
         score.measureMetadata[measureIndex]?.movementTitle) &&
       measureIndex > 0
     ) {
-      const isPickup =
-        allStaves.length > 0 && Boolean(score.measureMetadata[measureIndex]?.isPickup);
+      const isPickup = allStaves.some((_s) => score.measureMetadata[measureIndex]?.isPickup);
       nextMeasureNumber = isPickup ? 0 : 1;
     }
   }
 
   // Push the last page. Never justified — the music ends where it ends.
-  if (!abortedForOverflow) {
-    flushPage(true);
-  }
+  flushPage(true);
 
   const layout: ScoreLayout = {
     pages,
@@ -1915,14 +1822,6 @@ export function calculateScoreLayout(
     _measuresPerSystem: measuresPerSystem,
     _sharedKey: sharedKey,
   };
-
-  if (!abortedForOverflow) {
-    exactScoreLayoutCache.set(inputScore, {
-      resolvedConfig: config,
-      visiblePartIndices,
-      layout,
-    });
-  }
 
   return layout;
 }

@@ -45,23 +45,11 @@ export interface CapturedPcm {
 }
 
 const MAX_PCM_CAPTURE_SEC = 300;
-const PCM_WORKLET_REL_PATH = '/worklets/pcm-capture-processor.js';
-
-function resolveWorkletUrl(): string {
-  const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  const baseUrl = metaEnv?.BASE_URL;
-
-  if (baseUrl && baseUrl !== '/') {
-    return `${baseUrl.replace(/\/$/, '')}${PCM_WORKLET_REL_PATH}`;
-  }
-  return PCM_WORKLET_REL_PATH;
-}
 
 export class PitchDetector {
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private highpass: BiquadFilterNode | null = null;
-  private workletNode: AudioWorkletNode | null = null;
   private pcmNode: ScriptProcessorNode | null = null;
   private muteGain: GainNode | null = null;
   private stream: MediaStream | null = null;
@@ -126,55 +114,7 @@ export class PitchDetector {
       this.pcmTotalSamples = 0;
       this.isCapturingPcm = false;
 
-      const maxSamples = Math.ceil(this.pcmSampleRate * MAX_PCM_CAPTURE_SEC);
-
-      const appendPcmChunk = (chunk: Float32Array) => {
-        if (!this.isCapturingPcm || this.pcmTotalSamples >= maxSamples) return;
-        const remaining = maxSamples - this.pcmTotalSamples;
-        const take = Math.min(chunk.length, remaining);
-
-        if (take > 0) {
-          this.pcmChunks.push(take === chunk.length ? chunk : chunk.slice(0, take));
-          this.pcmTotalSamples += take;
-        }
-      };
-
-      let workletAttached = false;
-
       if (
-        this.audioCtx.audioWorklet &&
-        typeof this.audioCtx.audioWorklet.addModule === 'function' &&
-        typeof AudioWorkletNode !== 'undefined' &&
-        typeof this.audioCtx.createGain === 'function' &&
-        this.audioCtx.destination
-      ) {
-        try {
-          await this.audioCtx.audioWorklet.addModule(resolveWorkletUrl());
-          const worklet = new AudioWorkletNode(this.audioCtx, 'pcm-capture-processor', {
-            numberOfInputs: 1,
-            numberOfOutputs: 1,
-            outputChannelCount: [1],
-          });
-          this.muteGain = this.audioCtx.createGain();
-          this.muteGain.gain.value = 0;
-          worklet.port.onmessage = (ev: MessageEvent<Float32Array>) => {
-            if (ev.data instanceof Float32Array) {
-              appendPcmChunk(ev.data);
-            }
-          };
-          this.highpass.connect(worklet);
-          worklet.connect(this.muteGain);
-          this.muteGain.connect(this.audioCtx.destination);
-          this.workletNode = worklet;
-          workletAttached = true;
-        } catch {
-          this.workletNode = null;
-          this.muteGain = null;
-        }
-      }
-
-      if (
-        !workletAttached &&
         typeof this.audioCtx.createScriptProcessor === 'function' &&
         typeof this.audioCtx.createGain === 'function' &&
         this.audioCtx.destination
@@ -183,6 +123,7 @@ export class PitchDetector {
           this.pcmNode = this.audioCtx.createScriptProcessor(2048, 1, 1);
           this.muteGain = this.audioCtx.createGain();
           this.muteGain.gain.value = 0;
+          const maxSamples = Math.ceil(this.pcmSampleRate * MAX_PCM_CAPTURE_SEC);
 
           this.pcmNode.onaudioprocess = (ev: AudioProcessingEvent) => {
             if (!this.isCapturingPcm || this.pcmTotalSamples >= maxSamples) return;
@@ -234,16 +175,6 @@ export class PitchDetector {
   stop(): void {
     this.isRunning = false;
     this.isCapturingPcm = false;
-    if (this.workletNode) {
-      try {
-        this.workletNode.port.postMessage({ type: 'stop' });
-        this.workletNode.port.onmessage = null;
-        this.workletNode.disconnect();
-      } catch {
-        // ignore
-      }
-      this.workletNode = null;
-    }
     if (this.pcmNode) {
       this.pcmNode.onaudioprocess = null;
       try {
@@ -290,11 +221,6 @@ export class PitchDetector {
     this.pcmChunks = [];
     this.pcmTotalSamples = 0;
     this.isCapturingPcm = true;
-    try {
-      this.workletNode?.port.postMessage({ type: 'start' });
-    } catch {
-      // ignore
-    }
   }
 
   /**
@@ -302,11 +228,6 @@ export class PitchDetector {
    */
   consumeCapturedPcm(): CapturedPcm | null {
     this.isCapturingPcm = false;
-    try {
-      this.workletNode?.port.postMessage({ type: 'stop' });
-    } catch {
-      // ignore
-    }
     if (this.pcmTotalSamples === 0 || this.pcmChunks.length === 0) {
       this.pcmChunks = [];
       return null;

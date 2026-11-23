@@ -7,12 +7,7 @@
  *   - `piano_note.onnx` (~40.5 MB) + `piano_pedal.onnx` (~18.5 MB) + `piano_mel_w.bin`:
  *     high-resolution 88-key Piano onset/offset/frame/velocity + sustain pedal regression
  */
-import {
-  type SpectralEnvelope,
-  computePianoLogMel,
-  computeVocalHarmonicFeatures,
-  resampleMonoPcm,
-} from './audioDsp';
+import { type SpectralEnvelope, computePianoLogMel } from './audioDsp';
 
 interface OrtTensor {
   data: Float32Array;
@@ -60,18 +55,12 @@ export interface SoloHcqtPosteriors {
   contourProb: Float32Array;
   /** Exact timestamp in seconds for each frame `0 .. frames - 1`. */
   frameTimesSec: Float32Array;
-  /** True when refined by `solo_calib.onnx` or `vocal_calib.onnx`. */
+  /** True when refined by the pitch-translation-equivariant `solo_calib.onnx` posterior calibrator. */
   calibrated?: boolean;
-  /** Optional SwiftF0 neural pitch in fractional MIDI (-1 when unvoiced), aligned to `frameTimesSec`. */
-  swiftMidi?: Float32Array;
-  /** Optional SwiftF0 voicing confidence in 0..1, aligned to `frameTimesSec`. */
-  swiftConf?: Float32Array;
 }
 
 export const SOLO_HCQT_REL_PATH = '/models/audio_amt/solo_hcqt.onnx';
 export const SOLO_CALIB_REL_PATH = '/models/audio_amt/solo_calib.onnx';
-export const VOCAL_CALIB_REL_PATH = '/models/audio_amt/vocal_calib.onnx';
-export const SWIFT_F0_REL_PATH = '/models/audio_amt/swift_f0.onnx';
 export const PIANO_NOTE_REL_PATH = '/models/audio_amt/piano_note.onnx';
 export const PIANO_PEDAL_REL_PATH = '/models/audio_amt/piano_pedal.onnx';
 export const PIANO_CALIB_REL_PATH = '/models/audio_amt/piano_calib.onnx';
@@ -85,8 +74,6 @@ const NODE_ORT = 'onnxruntime-node';
 let ortPromise: Promise<OrtModule> | null = null;
 let soloSessionPromise: Promise<OrtSession> | null = null;
 let soloCalibSessionPromise: Promise<OrtSession> | null = null;
-let vocalCalibSessionPromise: Promise<OrtSession> | null = null;
-let swiftF0SessionPromise: Promise<OrtSession> | null = null;
 let pianoCalibSessionPromise: Promise<OrtSession> | null = null;
 let pianoBundlePromise: Promise<{
   noteSession: OrtSession;
@@ -216,32 +203,6 @@ async function loadSoloCalibSession(): Promise<OrtSession> {
     });
   }
   return soloCalibSessionPromise;
-}
-
-async function loadVocalCalibSession(): Promise<OrtSession> {
-  if (!vocalCalibSessionPromise) {
-    vocalCalibSessionPromise = (async () => {
-      const ort = await getOrt();
-      return createSessionForAsset(ort, VOCAL_CALIB_REL_PATH);
-    })().catch((err) => {
-      vocalCalibSessionPromise = null;
-      throw err;
-    });
-  }
-  return vocalCalibSessionPromise;
-}
-
-async function loadSwiftF0Session(): Promise<OrtSession> {
-  if (!swiftF0SessionPromise) {
-    swiftF0SessionPromise = (async () => {
-      const ort = await getOrt();
-      return createSessionForAsset(ort, SWIFT_F0_REL_PATH);
-    })().catch((err) => {
-      swiftF0SessionPromise = null;
-      throw err;
-    });
-  }
-  return swiftF0SessionPromise;
 }
 
 async function loadPianoCalibSession(): Promise<OrtSession> {
@@ -483,168 +444,6 @@ export async function calibrateSoloHcqtPosteriors(
     };
   } catch {
     return solo;
-  }
-}
-
-/**
- * Runs the MIT-licensed `swift_f0.onnx` (132 KB) neural monophonic pitch tracker
- * and fuses it with `solo_hcqt` + spectral flux/RMS inside the dedicated
- * `vocal_calib.onnx` 2D Dilated ResNet. Falls back cleanly to `calibrateSoloHcqtPosteriors`
- * if `vocal_calib.onnx` or `swift_f0.onnx` is unavailable.
- */
-export async function calibrateVocalPosteriors(
-  solo: SoloHcqtPosteriors,
-  audio22k: Float32Array,
-  env?: SpectralEnvelope,
-): Promise<SoloHcqtPosteriors> {
-  if (solo.frames < 4) return solo;
-
-  try {
-    const [ort, swiftSession, vocalSession] = await Promise.all([
-      getOrt(),
-      loadSwiftF0Session(),
-      loadVocalCalibSession(),
-    ]);
-
-    // 1. Run SwiftF0 on 16 kHz mono audio (256-sample hop = 16 ms / 62.5 fps)
-    const raw16k = resampleMonoPcm(audio22k, BP_SAMPLE_RATE, 16000);
-    const audio16k =
-      raw16k.length >= 256
-        ? raw16k
-        : (() => {
-            const pad = new Float32Array(256);
-            pad.set(raw16k);
-            return pad;
-          })();
-
-    const swiftOut = await enqueueSessionRun(swiftSession, () =>
-      swiftSession.run({
-        audio: new ort.Tensor('float32', audio16k, [1, audio16k.length]),
-        fmin: new ort.Tensor('float32', new Float32Array([65]), []),
-        fmax: new ort.Tensor('float32', new Float32Array([1200]), []),
-      }),
-    );
-
-    const sfPitchRaw = swiftOut.pitch.data as unknown as Float64Array | Float32Array;
-    const sfConfRaw = swiftOut.confidence.data;
-    const sfLen = sfPitchRaw.length;
-    const sfConf = new Float32Array(sfLen);
-
-    for (let j = 0; j < sfLen; j++) {
-      const s0 = j * 256;
-      const s1 = Math.min(audio16k.length, s0 + 256);
-      let peak = 0;
-
-      for (let i = s0; i < s1; i++) {
-        const a = Math.abs(audio16k[i]);
-        if (a > peak) peak = a;
-      }
-      sfConf[j] = peak < 1e-3 ? 0 : Math.max(0, Math.min(1, sfConfRaw[j] ?? 0));
-    }
-
-    // 2. Build bit-exact 22-channel [1, 22, T, 88] feature tensor (14 base + 8 harmonic/consonant)
-    const T = solo.frames;
-    const plane = T * 88;
-    const feat = new Float32Array(22 * plane);
-
-    let p95Rms = 0.1;
-
-    if (env && env.rms.length > 0) {
-      const sorted = Array.from(env.rms).sort((a, b) => a - b);
-      p95Rms = Math.max(1e-4, sorted[Math.floor(sorted.length * 0.95)] ?? 0.1);
-    }
-
-    const swiftMidi = new Float32Array(T).fill(-1);
-    const swiftConf = new Float32Array(T);
-    const normRmsArr = new Float32Array(T);
-    const normFluxArr = new Float32Array(T);
-
-    for (let t = 0; t < T; t++) {
-      const sec = solo.frameTimesSec[t];
-      const eIdx =
-        env && env.rms.length > 0
-          ? Math.min(env.rms.length - 1, Math.max(0, Math.round(sec * env.fps)))
-          : 0;
-      const nRms = env && env.rms.length > 0 ? Math.min(1.5, env.rms[eIdx] / p95Rms) : 0.5;
-      const nFlux = env && env.onsetFlux.length > 0 ? env.onsetFlux[eIdx] : 0;
-      normRmsArr[t] = nRms;
-      normFluxArr[t] = nFlux;
-
-      const sfIdx = Math.min(sfLen - 1, Math.max(0, Math.round(sec / 0.016)));
-      const hz = Number(sfPitchRaw[sfIdx] ?? 0);
-      const c = sfConf[sfIdx] ?? 0;
-      swiftConf[t] = c;
-      if (hz >= 60 && hz <= 1300 && c >= 0.15) {
-        swiftMidi[t] = 69 + 12 * Math.log2(hz / 440);
-      }
-    }
-
-    for (let t = 0; t < T; t++) {
-      const nRms = normRmsArr[t];
-      const nFlux = normFluxArr[t];
-      const dRmsPos = t > 0 ? Math.max(0, Math.min(1.5, (nRms - normRmsArr[t - 1]) * 3)) : 0;
-      const c = swiftConf[t];
-      const m = swiftMidi[t];
-      const vel =
-        t > 0 && m > 0 && swiftMidi[t - 1] > 0
-          ? Math.min(1, Math.abs(m - swiftMidi[t - 1]) / 3)
-          : 0;
-
-      for (let k = 0; k < 88; k++) {
-        const baseIdx = t * 88 + k;
-        feat[0 * plane + baseIdx] = solo.noteProb[baseIdx];
-        feat[1 * plane + baseIdx] = solo.onsetProb[baseIdx];
-        feat[2 * plane + baseIdx] = solo.contourProb[t * 264 + 3 * k];
-        feat[3 * plane + baseIdx] = solo.contourProb[t * 264 + 3 * k + 1];
-        feat[4 * plane + baseIdx] = solo.contourProb[t * 264 + 3 * k + 2];
-        feat[5 * plane + baseIdx] = k >= 12 ? solo.noteProb[t * 88 + (k - 12)] : 0;
-        feat[6 * plane + baseIdx] = k + 12 < 88 ? solo.noteProb[t * 88 + (k + 12)] : 0;
-
-        if (m > 0) {
-          const diff = k + 21 - m;
-          const dWide = diff / 0.55;
-          const dSharp = diff / 0.25;
-          feat[7 * plane + baseIdx] = c * Math.exp(-0.5 * dWide * dWide);
-          feat[8 * plane + baseIdx] = c * Math.exp(-0.5 * dSharp * dSharp);
-        }
-
-        feat[9 * plane + baseIdx] = c;
-        feat[10 * plane + baseIdx] = vel;
-        feat[11 * plane + baseIdx] = nRms;
-        feat[12 * plane + baseIdx] = nFlux;
-        feat[13 * plane + baseIdx] = dRmsPos;
-      }
-    }
-
-    const hspec = computeVocalHarmonicFeatures(audio22k, solo.frameTimesSec, BP_SAMPLE_RATE);
-    feat.set(hspec, 14 * plane);
-
-    const inputTensor = new ort.Tensor('float32', feat, [1, 22, T, 88]);
-    const [out, soloCal] = await Promise.all([
-      enqueueSessionRun(vocalSession, () => vocalSession.run({ features: inputTensor })),
-      calibrateSoloHcqtPosteriors(solo, env, true),
-    ]);
-    const calibrated = out.calibrated.data;
-    const noteProb = new Float32Array(plane);
-    const onsetProb = new Float32Array(plane);
-
-    for (let i = 0; i < plane; i++) {
-      noteProb[i] = 0.6 * soloCal.noteProb[i] + 0.4 * calibrated[i];
-      onsetProb[i] = 0.35 * soloCal.onsetProb[i] + 0.65 * calibrated[plane + i];
-    }
-
-    return {
-      frames: T,
-      noteProb,
-      onsetProb,
-      contourProb: solo.contourProb,
-      frameTimesSec: solo.frameTimesSec,
-      calibrated: true,
-      swiftMidi,
-      swiftConf,
-    };
-  } catch {
-    return calibrateSoloHcqtPosteriors(solo, env, true);
   }
 }
 

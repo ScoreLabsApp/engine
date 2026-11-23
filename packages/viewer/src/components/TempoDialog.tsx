@@ -71,12 +71,9 @@ interface TempoDialogProps {
     text?: string,
     /** Metric modulation equivalence across a tempo change (`♩ = ♩.`). */
     metricModulation?: MetricModulation,
-    /** When true (and `text` is present), hide `♩ = BPM` and show only the tempo text. */
-    hideMetronome?: boolean,
   ) => void;
   currentBpm: number;
   currentText?: string;
-  currentHideMetronome?: boolean;
   currentDuration: Duration;
   currentIsDotted: boolean;
   currentGradual?: 'ritardando' | 'accelerando';
@@ -99,7 +96,6 @@ export function TempoDialog({
   currentGradual,
   currentMetricModulation,
   currentText = '',
-  currentHideMetronome = false,
   showGradual = false,
 }: TempoDialogProps) {
   const { t } = useTranslation();
@@ -108,7 +104,6 @@ export function TempoDialog({
   const [isDotted, setIsDotted] = useState(currentIsDotted);
   const [gradual, setGradual] = useState<'ritardando' | 'accelerando' | 'none'>('none');
   const [text, setText] = useState(currentText);
-  const [showMetronome, setShowMetronome] = useState(!currentHideMetronome);
   const [hasMetricModulation, setHasMetricModulation] = useState(Boolean(currentMetricModulation));
   const [modFromDuration, setModFromDuration] = useState<Duration>(
     currentMetricModulation?.fromDuration ?? Duration.Quarter,
@@ -128,7 +123,6 @@ export function TempoDialog({
       setIsDotted(currentIsDotted);
       setGradual(currentGradual ?? 'none');
       setText(currentText);
-      setShowMetronome(!currentHideMetronome);
       setHasMetricModulation(Boolean(currentMetricModulation));
       setModFromDuration(currentMetricModulation?.fromDuration ?? Duration.Quarter);
       setModFromDotted((currentMetricModulation?.fromDots ?? 0) > 0);
@@ -143,7 +137,6 @@ export function TempoDialog({
     currentGradual,
     currentMetricModulation,
     currentText,
-    currentHideMetronome,
   ]);
 
   const handleSave = () => {
@@ -155,16 +148,13 @@ export function TempoDialog({
           toDots: modToDotted ? 1 : undefined,
         }
       : undefined;
-    const trimmedText = text.trim();
-    const clampedBpm = Math.max(20, Math.min(300, Math.round(Number.isFinite(bpm) ? bpm : 120)));
     onSave(
-      clampedBpm,
+      bpm,
       duration,
       isDotted,
       !showGradual || gradual === 'none' ? undefined : gradual,
-      trimmedText,
+      text.trim(),
       metricModulation,
-      trimmedText.length > 0 ? !showMetronome : false,
     );
     onClose();
   };
@@ -247,35 +237,15 @@ export function TempoDialog({
         </Box>
 
         <Box sx={{ px: 1 }}>
-          <Box
-            sx={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              mb: 1,
-            }}
+          <Typography
+            variant="body2"
+            gutterBottom
+            sx={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}
           >
-            <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              BPM
-            </Typography>
-            <TextField
-              type="number"
-              size="small"
-              value={bpm}
-              onChange={(e) => {
-                const parsed = Number(e.target.value);
-
-                if (!Number.isNaN(parsed)) {
-                  setBpm(parsed);
-                }
-              }}
-              onBlur={() => setBpm((prev) => Math.max(20, Math.min(300, Math.round(prev || 120))))}
-              inputProps={{ min: 20, max: 300, step: 1, 'aria-label': 'BPM' }}
-              sx={{ width: 92 }}
-            />
-          </Box>
+            BPM <span>{bpm}</span>
+          </Typography>
           <Slider
-            value={Math.max(20, Math.min(300, bpm || 120))}
+            value={bpm}
             onChange={(_, v) => setBpm(v as number)}
             min={20}
             max={300}
@@ -290,28 +260,13 @@ export function TempoDialog({
           />
         </Box>
 
-        <Box>
-          <TextField
-            label={t.tempoTextLabel}
-            placeholder={t.tempoTextPlaceholder}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            fullWidth
-          />
-          {text.trim().length > 0 && (
-            <FormControlLabel
-              sx={{ mt: 0.75, ml: 0 }}
-              control={
-                <Checkbox
-                  size="small"
-                  checked={showMetronome}
-                  onChange={(e) => setShowMetronome(e.target.checked)}
-                />
-              }
-              label={<Typography variant="body2">{t.tempoShowMetronome}</Typography>}
-            />
-          )}
-        </Box>
+        <TextField
+          label={t.tempoTextLabel}
+          placeholder={t.tempoTextPlaceholder}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          fullWidth
+        />
 
         <Box sx={{ px: 0.5 }}>
           <FormControlLabel

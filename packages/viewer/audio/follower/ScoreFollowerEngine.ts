@@ -251,6 +251,9 @@ export class ScoreFollowerEngine {
   private recentNotes: RecentNoteNgramEntry[] = [];
   private lowConfidenceDurationSec = 0;
   private lastJumpRecoverySec = -10;
+  /** Consecutive frames where rescue recovery agrees on the same forward step. */
+  private rescueCandidateIdx = -1;
+  private rescueCandidateFrames = 0;
 
   constructor(compiled: CompiledFollowerScore, options: ScoreFollowerOptions = {}) {
     this.compiled = compiled;
@@ -321,6 +324,8 @@ export class ScoreFollowerEngine {
     this.recentNotes = [];
     this.lowConfidenceDurationSec = 0;
     this.lastJumpRecoverySec = -10;
+    this.rescueCandidateIdx = -1;
+    this.rescueCandidateFrames = 0;
     if (this.compiled.steps.length > 0) {
       this.beliefs[clamped] = 1.0;
     }
@@ -510,13 +515,16 @@ export class ScoreFollowerEngine {
         this.silenceRmsThreshold,
       );
 
-      // Stay in state j
+      // Stay in state j — keep stay probability high while the performer is still matching state j
+      // (essential during ritardando / slowing so the follower doesn't race ahead).
       const pStay =
         timeRatio < 0.85
           ? 0.94
           : timeRatio < 1.35
-            ? 0.82
-            : Math.max(0.35, 0.82 - (timeRatio - 1.35) * 0.45);
+            ? 0.84
+            : simJ >= 0.65
+              ? Math.max(0.72, 0.84 - (timeRatio - 1.35) * 0.12)
+              : Math.max(0.45, 0.82 - (timeRatio - 1.35) * 0.35);
 
       if (pStay * prevBelief > this.nextBeliefs[j]) {
         this.nextBeliefs[j] = pStay * prevBelief;
@@ -559,9 +567,9 @@ export class ScoreFollowerEngine {
       if (
         canBranchForward &&
         j + 2 <= winEnd &&
-        (timeRatio >= 0.75 || (timeRatio >= 0.45 && simJ < 0.6))
+        (timeRatio >= 0.85 || (timeRatio >= 0.55 && simJ < 0.45))
       ) {
-        const pStep2 = (0.36 + 0.16 * onsetBoost) * advanceReadiness;
+        const pStep2 = (0.18 + 0.12 * onsetBoost) * advanceReadiness;
         const cand2 = prevBelief * pStep2;
 
         if (cand2 > this.nextBeliefs[j + 2]) {
@@ -570,13 +578,9 @@ export class ScoreFollowerEngine {
         }
       }
 
-      // Skip 2 steps to j + 3 (handles 2 dropped notes)
-      if (
-        canBranchForward &&
-        j + 3 <= winEnd &&
-        (timeRatio >= 0.9 || (timeRatio >= 0.55 && simJ < 0.55))
-      ) {
-        const pStep3 = (0.22 + 0.1 * onsetBoost) * advanceReadiness;
+      // Skip 2 steps to j + 3 (handles 2 dropped notes — conservative so wrong notes don't jump ahead).
+      if (canBranchForward && j + 3 <= winEnd && timeRatio >= 1.1 && simJ < 0.38) {
+        const pStep3 = (0.08 + 0.06 * onsetBoost) * advanceReadiness;
         const cand3 = prevBelief * pStep3;
 
         if (cand3 > this.nextBeliefs[j + 3]) {
@@ -733,10 +737,26 @@ export class ScoreFollowerEngine {
       }
 
       if (bestRescueIdx !== -1) {
-        bestIdx = bestRescueIdx;
-        this.beliefs[bestIdx] = 1.0;
-        this.stepDurationsSec[bestIdx] = dtSec;
+        if (bestRescueIdx === this.rescueCandidateIdx) {
+          this.rescueCandidateFrames++;
+        } else {
+          this.rescueCandidateIdx = bestRescueIdx;
+          this.rescueCandidateFrames = 1;
+        }
+        if (this.rescueCandidateFrames >= 3) {
+          bestIdx = bestRescueIdx;
+          this.beliefs[bestIdx] = 1.0;
+          this.stepDurationsSec[bestIdx] = dtSec;
+          this.rescueCandidateIdx = -1;
+          this.rescueCandidateFrames = 0;
+        }
+      } else {
+        this.rescueCandidateIdx = -1;
+        this.rescueCandidateFrames = 0;
       }
+    } else {
+      this.rescueCandidateIdx = -1;
+      this.rescueCandidateFrames = 0;
     }
 
     // ---- 5. Commit Step Transition & Update Tempo Tracker ----------------
@@ -751,12 +771,12 @@ export class ScoreFollowerEngine {
     if (bestIdx !== this.currentStepIndex) {
       const stepsAdvanced = bestIdx - this.currentStepIndex;
 
-      // Update live tempo estimate (alpha-beta filter) when advancing forward on a solid match
+      // Update live tempo estimate (alpha-beta filter) only on clean sequential 1-step advances
+      // so multi-step wrong-note or pedal skips never poison estimatedBpm.
       if (
-        stepsAdvanced > 0 &&
-        stepsAdvanced <= 3 &&
+        stepsAdvanced === 1 &&
         this.stepEnteredAtSec !== null &&
-        bestSim >= 0.45 &&
+        bestSim >= 0.6 &&
         !curStep.isRest
       ) {
         let quartersAdvanced = 0;
@@ -883,6 +903,7 @@ export class ScoreFollowerEngine {
 
     let bestEndStep = -1;
     let bestProximityDist = Infinity;
+    let matchCount = 0;
 
     for (let i = 0; i <= steps.length - ngramLen; i++) {
       let matched = true;
@@ -905,6 +926,7 @@ export class ScoreFollowerEngine {
       }
 
       if (matched) {
+        matchCount++;
         const dist = Math.abs(cursor - this.currentStepIndex);
 
         if (dist < bestProximityDist) {
@@ -914,6 +936,8 @@ export class ScoreFollowerEngine {
       }
     }
 
+    // Refuse far jumps on ambiguous repeating patterns (e.g. arpeggios appearing many times).
+    if (matchCount > 1 && bestProximityDist > 16) return null;
     return bestEndStep >= 0 ? bestEndStep : null;
   }
 }

@@ -830,7 +830,10 @@ export class MusicXMLParser {
     const partList = this.querySelector(doc, 'part-list');
     if (!partList) return [];
 
-    const open = new Map<string, { symbol: string; name?: string; partIds: string[] }>();
+    const open = new Map<
+      string,
+      { symbol: string; name?: string; barlinesThrough?: boolean; partIds: string[] }
+    >();
     const finished: StaffGroup[] = [];
     let seenParts = 0;
 
@@ -847,13 +850,20 @@ export class MusicXMLParser {
               symbol: this.mapGroupSymbol(group.symbol),
               partIds: group.partIds,
               name: group.name,
+              ...(group.barlinesThrough !== undefined
+                ? { barlinesThrough: group.barlinesThrough }
+                : {}),
             });
             open.delete(number);
           }
         } else {
+          const barlineAttr = (this.getText(child, 'group-barline') ?? '').trim().toLowerCase();
+          const barlinesThrough =
+            barlineAttr === 'yes' ? true : barlineAttr === 'no' ? false : undefined;
           open.set(number, {
             symbol: this.getText(child, 'group-symbol') || 'bracket',
             name: this.getText(child, 'group-name') || undefined,
+            barlinesThrough,
             partIds: [],
           });
         }
@@ -3465,14 +3475,14 @@ export class MusicXMLParser {
     let accidental = this.mapAccidental(alter);
     const accidentalNode = this.querySelector(noteElement, 'accidental');
     const accidentalEl = accidentalNode?.textContent?.trim() || '';
-    const accidentalDisplay = accidentalNode
-      ? {
-          cautionary: accidentalNode.getAttribute('cautionary') === 'yes' || undefined,
-          editorial: accidentalNode.getAttribute('editorial') === 'yes' || undefined,
-          parenthesized: accidentalNode.getAttribute('parentheses') === 'yes' || undefined,
-          bracketed: accidentalNode.getAttribute('bracket') === 'yes' || undefined,
-        }
-      : undefined;
+    const cautionary = accidentalNode?.getAttribute('cautionary') === 'yes' || undefined;
+    const editorial = accidentalNode?.getAttribute('editorial') === 'yes' || undefined;
+    const parenthesized = accidentalNode?.getAttribute('parentheses') === 'yes' || undefined;
+    const bracketed = accidentalNode?.getAttribute('bracket') === 'yes' || undefined;
+    const accidentalDisplay =
+      cautionary || editorial || parenthesized || bracketed
+        ? { cautionary, editorial, parenthesized, bracketed }
+        : undefined;
 
     if (accidentalEl) {
       if (accidentalEl === 'sharp') accidental = Accidental.Sharp;
@@ -4413,14 +4423,14 @@ export class MusicXMLParser {
   private applyAutoBeaming(score: ScoreJSON): void {
     const timeSig = score.timeSignature || { beats: 4, beatType: 4 };
 
-    score.parts.forEach((part: PartJSON) => {
-      part.staves.forEach((staff: StaffJSON) => {
+    score.parts.forEach((part: PartJSON, partIndex: number) => {
+      part.staves.forEach((staff: StaffJSON, staffIndex: number) => {
         let currentTimeSig: TimeSignature = {
           beats: timeSig.beats,
           beatType: timeSig.beatType,
         };
 
-        staff.measures.forEach((measure: MeasureJSON) => {
+        staff.measures.forEach((measure: MeasureJSON, measureIndex: number) => {
           if (measure.timeSignature) {
             currentTimeSig = {
               beats: measure.timeSignature.beats,
@@ -4444,7 +4454,12 @@ export class MusicXMLParser {
             // from the wrong place — beamed grace notes to the principals they decorate, and
             // handed out `Math.random()` group ids, which is exactly what `ENG-B7` fixed on
             // the other side. Only the groups are taken back; the JSON is otherwise untouched.
-            const beamed = Measure.fromJSON(measure).autoBeam(currentTimeSig);
+            // Pass a deterministic position-based seed so auto-beam group IDs stay stable
+            // across parses and round-trips while remaining distinct across parts/staves/bars.
+            const beamed = Measure.fromJSON({
+              ...measure,
+              uuid: `auto:${partIndex}:${staffIndex}:${measureIndex}`,
+            }).autoBeam(currentTimeSig);
 
             (measure.voices || []).forEach((voice: NoteSetJSON[], voiceIndex: number) => {
               voice.forEach((ns: NoteSetJSON, noteIndex: number) => {

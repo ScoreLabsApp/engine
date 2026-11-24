@@ -85,6 +85,7 @@ import {
   VIEWER_AUTH_REQUEST,
   getEmbedderOrigin,
   isEmbedded,
+  isScoreLabsOrigin,
   isTrustedAuthMessage,
   readLegacyUrlAuth,
 } from './utils/embedAuth';
@@ -479,15 +480,10 @@ export default function App() {
   useEffect(() => {
     let createdObjectUrl: string | null = null;
     let createdAudioUrl: string | null = null;
-    const trustedOrigin = getEmbedderOrigin();
 
     const handleSourceMediaMessage = (event: MessageEvent) => {
       if (event.data?.type !== 'SET_SOURCE_PDF' && event.data?.type !== 'SET_SOURCE_AUDIO') return;
-      if (
-        trustedOrigin &&
-        event.origin !== trustedOrigin &&
-        event.origin !== window.location.origin
-      ) {
+      if (event.origin !== window.location.origin && !isScoreLabsOrigin(event.origin)) {
         return;
       }
 

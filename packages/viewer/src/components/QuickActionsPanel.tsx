@@ -1143,13 +1143,17 @@ function QuickActionButtonImpl({
   );
 }
 
-const ACCIDENTALS: { value: Accidental | null; glyph: string; label: string }[] = [
-  { value: Accidental.Sharp, glyph: '♯', label: 'Sharp' },
-  { value: Accidental.Flat, glyph: '♭', label: 'Flat' },
-  { value: Accidental.Natural, glyph: '♮', label: 'Natural' },
-  { value: Accidental.DoubleSharp, glyph: '𝄪', label: 'Double sharp' },
-  { value: Accidental.DoubleFlat, glyph: '𝄫', label: 'Double flat' },
-  { value: null, glyph: '✕', label: 'Clear accidental' },
+const ACCIDENTALS: {
+  value: Accidental | null;
+  glyph: string;
+  labelKey: 'sharp' | 'flat' | 'natural' | 'double-sharp' | 'double-flat' | 'clearAccidental';
+}[] = [
+  { value: Accidental.Sharp, glyph: '♯', labelKey: 'sharp' },
+  { value: Accidental.Flat, glyph: '♭', labelKey: 'flat' },
+  { value: Accidental.Natural, glyph: '♮', labelKey: 'natural' },
+  { value: Accidental.DoubleSharp, glyph: '𝄪', labelKey: 'double-sharp' },
+  { value: Accidental.DoubleFlat, glyph: '𝄫', labelKey: 'double-flat' },
+  { value: null, glyph: '✕', labelKey: 'clearAccidental' },
 ];
 
 /**
@@ -1179,6 +1183,7 @@ function AccidentalPicker({
   octaveDownLabel?: string;
   octaveUpLabel?: string;
 }): React.JSX.Element | null {
+  const { t } = useTranslation();
   // The anchor's position is read once, at open time, so any movement under it
   // closes the picker rather than leaving it stranded.
   useEffect(() => {
@@ -1244,11 +1249,11 @@ function AccidentalPicker({
           zIndex: 1401,
         }}
       >
-        {ACCIDENTALS.map(({ value, glyph, label }) => (
+        {ACCIDENTALS.map(({ value, glyph, labelKey }) => (
           <IconButton
             key={glyph}
             size="small"
-            aria-label={label}
+            aria-label={t[labelKey]}
             data-analytics-label={`accidental:${value ?? 'none'}`}
             onClick={() => onPick(value)}
             sx={buttonSx(false, isTouchMode)}

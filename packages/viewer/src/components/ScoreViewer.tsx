@@ -196,8 +196,8 @@ export function ScoreViewer({
           `${apiBase}/schools/submissions/${assignment.submission_uuid}/submit`,
           {
             method: 'POST',
-            // The host page's session: its token where it holds one, else the API's cookie.
-            ...apiAuthInit(localStorage.getItem('accessToken') || COOKIE_SESSION),
+            // Session lives in the API's HttpOnly cookie on ScoreLabs origins (never localStorage).
+            ...apiAuthInit(COOKIE_SESSION),
           },
         );
 

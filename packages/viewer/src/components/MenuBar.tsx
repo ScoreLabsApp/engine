@@ -453,18 +453,18 @@ export function MenuBar({
             }}
           >
             {viewMode === 'performance'
-              ? 'Performance'
+              ? t.performanceView
               : viewMode === 'paginated'
-                ? 'Page View'
+                ? t.pageView
                 : viewMode === 'piano-roll'
-                  ? '🎹 Piano Roll'
+                  ? `🎹 ${t.pianoRollView}`
                   : viewMode === 'strip'
                     ? t.stripView || 'Horizontal Strip'
                     : viewMode === 'scroll'
                       ? t.scrollView || 'Scroll View'
                       : viewMode === 'maestro'
                         ? t.conductorStage || 'Conductor Stage'
-                        : 'Flow View'}
+                        : t.flowView}
           </Button>
           <Menu
             anchorEl={viewModeAnchor}

@@ -73,7 +73,7 @@ export interface ToolState {
   vibrato: 'start' | 'stop' | 'single' | null;
   isInsertMode: boolean;
 }
-export type UserTier = 'free' | 'premium';
+export type { UserTier } from '@scorelabs/core';
 
 export interface UserData {
   accessToken?: string;

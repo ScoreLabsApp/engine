@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Score } from '../../models/Score';
 import { Clef } from '../../models/types';
 import { useTranslation } from '../contexts/LanguageContext';
+import { pickPlural } from '../i18n/plural';
 import {
   activeClefOnStaff,
   activeFifthsOnStaff,
@@ -66,7 +67,7 @@ export function ImportReviewBar({
   onSelectBar,
   onUpdateScore,
 }: ImportReviewBarProps): React.JSX.Element | null {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
 
@@ -213,7 +214,12 @@ export function ImportReviewBar({
       {issues.length > 0 && (
         <>
           <Typography variant="caption" sx={{ fontWeight: 700, color: 'warning.main', mr: 0.25 }}>
-            {t.reviewIssuesRemaining.replace('{{count}}', String(issues.length))}
+            {pickPlural(
+              language,
+              issues.length,
+              t.reviewIssuesRemainingOne,
+              t.reviewIssuesRemaining,
+            ).replace('{{count}}', String(issues.length))}
           </Typography>
           <Tooltip title={t.reviewPrevIssue}>
             <IconButton

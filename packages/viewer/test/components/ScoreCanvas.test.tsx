@@ -12,16 +12,19 @@ import { ShortcutsProvider } from '../../src/contexts/ShortcutsContext';
 
 // Mock to capture setSelection
 const mockState = vi.hoisted(() => ({
-  setSelection: null as any,
+  setSelection: null as ((sel: unknown) => void) | null,
 }));
 
 vi.mock('../../src/hooks/useCanvasInteraction', async (importOriginal) => {
-  const actual = await importOriginal<any>();
+  const actual =
+    await importOriginal<typeof import('../../src/hooks/useCanvasInteraction')>();
   return {
     ...actual,
-    useCanvasInteraction: (props: any) => {
+    useCanvasInteraction: (
+      props: Parameters<typeof actual.useCanvasInteraction>[0],
+    ) => {
       const result = actual.useCanvasInteraction(props);
-      mockState.setSelection = props.setSelection;
+      mockState.setSelection = props.setSelection as (sel: unknown) => void;
       return result;
     },
   };
@@ -84,7 +87,7 @@ if (typeof window !== 'undefined') {
     fillRect: vi.fn(),
     strokeRect: vi.fn(),
     canvas: { width: 0, height: 0 },
-  })) as any;
+  })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
 }
 
 // Mock localStorage
@@ -102,7 +105,7 @@ vi.mock('../../src/contexts/WorkspaceContext', () => ({
     workspaceType: 'PERSONAL',
     advancedPalette: true,
   }),
-  WorkspaceProvider: ({ children }: any) => <>{children}</>,
+  WorkspaceProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
 // Provide a basic theme wrapper
@@ -153,7 +156,7 @@ describe('ScoreCanvas Interaction', () => {
               seek: vi.fn(),
               getTotalDuration: vi.fn(() => 100),
               getCurrentTime: vi.fn(() => 0),
-            } as any
+            } as unknown as AudioPlayer
           }
           zoomLevel={1}
           onZoomIn={vi.fn()}
@@ -167,7 +170,7 @@ describe('ScoreCanvas Interaction', () => {
 
     // Simulate user dragging to select both notes in measure 0
     await act(async () => {
-      mockState.setSelection([
+      mockState.setSelection?.([
         { partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 0, voiceIndex: 0 },
         { partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 1, voiceIndex: 0 },
       ]);
@@ -218,7 +221,7 @@ describe('ScoreCanvas Interaction', () => {
               seek: vi.fn(),
               getTotalDuration: vi.fn(() => 100),
               getCurrentTime: vi.fn(() => 0),
-            } as any
+            } as unknown as AudioPlayer
           }
           zoomLevel={1}
           onZoomIn={vi.fn()}
@@ -232,7 +235,7 @@ describe('ScoreCanvas Interaction', () => {
 
     // One note selected — the first of the two in the measure.
     await act(async () => {
-      mockState.setSelection([
+      mockState.setSelection?.([
         { partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 0, voiceIndex: 0 },
       ]);
     });
@@ -300,7 +303,7 @@ describe('ScoreCanvas Interaction', () => {
       );
 
       await act(async () => {
-        mockState.setSelection([
+        mockState.setSelection?.([
           { partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 0, voiceIndex: 0 },
         ]);
       });
@@ -345,7 +348,7 @@ describe('ScoreCanvas Interaction', () => {
       );
 
       await act(async () => {
-        mockState.setSelection([
+        mockState.setSelection?.([
           { partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 0, voiceIndex: 0 },
         ]);
       });
@@ -403,7 +406,7 @@ describe('ScoreCanvas Interaction', () => {
       );
 
       await act(async () => {
-        mockState.setSelection([
+        mockState.setSelection?.([
           { partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 0, voiceIndex: 0 },
         ]);
       });
@@ -450,7 +453,7 @@ describe('ScoreCanvas Interaction', () => {
 
       // Select measure 0
       await act(async () => {
-        mockState.setSelection([
+        mockState.setSelection?.([
           { partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 0, voiceIndex: 0 },
         ]);
       });

@@ -108,6 +108,7 @@ import { useScoreToolbarProps } from '../hooks/useScoreToolbarProps';
 import { useTouchCanvasGestures } from '../hooks/useTouchCanvasGestures';
 import { useTouchNavigation } from '../hooks/useTouchNavigation';
 import { useTranscribeMidi } from '../hooks/useTranscribeMidi';
+import { pickPlural } from '../i18n/plural';
 import { DrawFab, type PenInputMode } from '../pen/DrawFab';
 import type { PenWrite } from '../pen/PenOverlay';
 import { ReviewOverlay } from '../review/ReviewOverlay';
@@ -10336,7 +10337,12 @@ export function ScoreCanvas({
 
               <Box sx={{ bgcolor: 'rgba(0,0,0,0.03)', p: 2, borderRadius: 3, textAlign: 'center' }}>
                 <Typography variant="body2" color="text.secondary">
-                  {t.practiceResultHits
+                  {pickPlural(
+                    language,
+                    learningStats.total,
+                    t.practiceResultHitsOne,
+                    t.practiceResultHits,
+                  )
                     .replace('{hits}', String(learningStats.hits))
                     .replace('{total}', String(learningStats.total))}{' '}
                   {learningStats.accuracy > 90

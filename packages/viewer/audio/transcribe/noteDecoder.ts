@@ -847,6 +847,26 @@ export function decodeVocalHumPosteriors(
         mpmClarity[t] = res.clarity;
       }
     }
+
+    // Fuse MIT SwiftF0 neural pitch when available: fills breathy/noisy phone frames where MPM
+    // drops out, and resolves MPM autocorrelation octave errors.
+    if (solo.swiftMidi && solo.swiftConf && t < solo.swiftMidi.length) {
+      const sfM = solo.swiftMidi[t];
+      const sfC = solo.swiftConf[t];
+
+      if (sfM > 0 && sfC >= 0.55) {
+        if (mpmMidiFloat[t] <= 0) {
+          mpmMidiFloat[t] = sfM;
+          mpmClarity[t] = Math.min(0.95, 0.72 + 0.25 * sfC);
+        } else if (Math.abs(Math.abs(mpmMidiFloat[t] - sfM) - 12) <= 1.2 && sfC >= 0.7) {
+          mpmMidiFloat[t] = sfM;
+          mpmClarity[t] = Math.min(0.95, 0.75 + 0.22 * sfC);
+        } else if (Math.abs(mpmMidiFloat[t] - sfM) <= 0.6) {
+          mpmMidiFloat[t] = 0.5 * (mpmMidiFloat[t] + sfM);
+          mpmClarity[t] = Math.max(mpmClarity[t], 0.92);
+        }
+      }
+    }
   }
 
   // Smooth RMS over 5 frames (~58ms) so 5-7 Hz vocal vibrato amplitude shimmer never splits notes!
@@ -917,6 +937,18 @@ export function decodeVocalHumPosteriors(
   const absTun = Math.abs(tuningOffsetSemi);
   const tunSign = tuningOffsetSemi >= 0 ? 1 : -1;
 
+  // Adaptive room-noise floor: in noisy/reverberant phone rooms the 10th-percentile RMS is higher
+  // than studio recordings, so lifting the unvoiced gate above the ambient floor trims reverb tails
+  // without clipping soft vocals in quiet rooms.
+  const sortedNormRms = new Float32Array(nFrames);
+  for (let t = 0; t < nFrames; t++) sortedNormRms[t] = smoothRms[t] / maxRms;
+  sortedNormRms.sort();
+  const p10NormRms = sortedNormRms[Math.floor(nFrames * 0.1)] ?? 0;
+  const adaptiveUnvoicedRms = Math.max(0.042, Math.min(0.11, p10NormRms * 2.1));
+
+  const stateOnset = new Float64Array(NUM_STATES);
+  const onsetBoostWeight = solo.calibrated ? 0.8 : 0;
+
   for (let t = 0; t < nFrames; t++) {
     const nRow = t * 88;
     const cRow = t * 264;
@@ -924,6 +956,7 @@ export function decodeVocalHumPosteriors(
 
     let maxNoteProb = 0;
     const emitLog = new Float64Array(NUM_STATES);
+    stateOnset[0] = 0;
 
     for (let s = 1; s < NUM_STATES; s++) {
       const midi = MIN_MIDI + (s - 1);
@@ -957,10 +990,17 @@ export function decodeVocalHumPosteriors(
 
       if (prob > maxNoteProb) maxNoteProb = prob;
       emitLog[s] = Math.log(Math.max(1e-4, prob));
+      if (onsetBoostWeight > 0) {
+        stateOnset[s] =
+          absTun >= 0.15
+            ? Math.max(solo.onsetProb[nRow + k], solo.onsetProb[nRow + kShift] * 0.85)
+            : solo.onsetProb[nRow + k];
+      }
     }
 
-    // Reject true inter-phrase breath noise while preserving soft sustained vowels (`decrescendo`)!
-    const isSilentOrUnvoiced = normRms < 0.032 || (maxNoteProb < 0.23 && mpmClarity[t] < 0.78);
+    // Reject true inter-phrase breath & room noise while preserving soft sustained vowels!
+    const isSilentOrUnvoiced =
+      normRms < adaptiveUnvoicedRms || (maxNoteProb < 0.23 && mpmClarity[t] < 0.78);
     const unvoicedProb = isSilentOrUnvoiced
       ? 0.96
       : Math.max(0.05, Math.min(0.88, 1 - maxNoteProb * 1.12));
@@ -969,6 +1009,7 @@ export function decodeVocalHumPosteriors(
     for (let s = 0; s < NUM_STATES; s++) {
       let bestPrev = 0;
       let bestVal = -1e12;
+      const enterBonus = onsetBoostWeight > 0 && s > 0 ? onsetBoostWeight * stateOnset[s] : 0;
 
       for (let p = 0; p < NUM_STATES; p++) {
         let trans = 0;
@@ -976,14 +1017,14 @@ export function decodeVocalHumPosteriors(
         if (p === s) {
           trans = 0;
         } else if (p === 0 || s === 0) {
-          trans = -2.1;
+          trans = -2.4 + enterBonus;
         } else {
           const jump = Math.abs(s - p);
 
           if (jump === 12 || jump === 24) {
             trans = -4.5;
           } else {
-            trans = -1.95 - 0.11 * Math.min(12, jump);
+            trans = -1.95 - 0.11 * Math.min(12, jump) + enterBonus;
           }
         }
 
@@ -1079,7 +1120,7 @@ export function decodeVocalHumPosteriors(
       t - runStart >= 8 &&
       t < nFrames - 1 &&
       (solo.calibrated
-        ? (onsetVal >= 0.24 && localMinRms < 0.9 * runPeakRms) || onsetVal >= 0.38
+        ? (onsetVal >= 0.32 && localMinRms < 0.88 * runPeakRms) || onsetVal >= 0.48
         : (onsetVal >= 0.5 && localMinRms < 0.68 * runPeakRms) || onsetVal >= 0.72) &&
       onsetVal > prevOnset * 1.45 &&
       onsetVal >= onsetAt(t - 1) &&

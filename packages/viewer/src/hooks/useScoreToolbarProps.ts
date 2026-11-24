@@ -24,6 +24,7 @@ import { BAR_KINDS, MarkingSelection } from '../../rendering/Markings';
 import { NoteDuration } from '../components/NoteInputToolbar';
 import { type AssignmentSettings, type ScoreCanvasProps } from '../components/ScoreCanvas';
 import { useTranslation } from '../contexts/LanguageContext';
+import { pickPlural } from '../i18n/plural';
 import { trackNoteEntry } from '../services/analytics';
 import { type PasteSpeed } from '../utils/clipboardVariants';
 import { deleteMarking, replaceDynamic } from '../utils/markings';
@@ -388,7 +389,7 @@ export function useScoreToolbarProps({
   waitMode,
   zoomLevel,
 }: UseScoreToolbarPropsOptions) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const {
     handleAccidentalChange,
     handleAccidentalDisplayChange,
@@ -1544,7 +1545,12 @@ export function useScoreToolbarProps({
         setHarmonizeFeedback({
           // `{bars}` appears more than once in most of the translations, so a
           // plain string replace would only substitute the first.
-          message: t.measureRepeatNeedsPrevious
+          message: pickPlural(
+            language,
+            bars,
+            t.measureRepeatNeedsPreviousOne,
+            t.measureRepeatNeedsPrevious,
+          )
             .replace(/\{bars\}/g, String(bars))
             .replace(/\{available\}/g, String(startIndex)),
           severity: 'warning',

@@ -4,6 +4,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import type { MusicBlock } from '../../../../../core/src/types/MusicBlock.js';
 import { useTranslation } from '../../../contexts/LanguageContext';
 import { KIDS_MUSIC_BLOCKS } from '../../../data/kidsMusicBlocks';
+import { fillTemplate, kidsBlockDescription, kidsBlockTitle } from '../../../utils/kidsBlockText';
 import type { NoteInputToolbarProps } from '../NoteInputToolbarProps.js';
 
 // ─── Category metadata ─────────────────────────────────────────────────────
@@ -64,6 +65,7 @@ export const BlocksTab: React.FC<BlocksTabProps> = ({ onInsertBlock }) => {
       const q = search.toLowerCase();
       return (
         b.title.toLowerCase().includes(q) ||
+        kidsBlockTitle(t, b.id, b.title).toLowerCase().includes(q) ||
         b.category.toLowerCase().includes(q) ||
         (b.description ?? '').toLowerCase().includes(q)
       );
@@ -185,7 +187,7 @@ export const BlocksTab: React.FC<BlocksTabProps> = ({ onInsertBlock }) => {
         variant="caption"
         sx={{ color: 'text.disabled', textAlign: 'center', fontSize: 10 }}
       >
-        Double-click to insert · Drag onto the score
+        {t.blocksInsertHint}
       </Typography>
     </Box>
   );
@@ -406,13 +408,21 @@ const BlockCard: React.FC<BlockCardProps> = ({
   onDragStart,
   onDragEnd,
 }) => {
+  const { t } = useTranslation();
   const meta = CATEGORY_META[block.category] ?? {
     color: '#888',
     emoji: '🎵',
   };
 
   return (
-    <Tooltip title={block.description ?? block.title} placement="top" arrow>
+    <Tooltip
+      title={
+        kidsBlockDescription(t, block.id, block.description) ??
+        kidsBlockTitle(t, block.id, block.title)
+      }
+      placement="top"
+      arrow
+    >
       <Box
         draggable
         onDoubleClick={onDoubleClick}
@@ -493,7 +503,7 @@ const BlockCard: React.FC<BlockCardProps> = ({
               textOverflow: 'ellipsis',
             }}
           >
-            {meta.emoji} {block.title}
+            {meta.emoji} {kidsBlockTitle(t, block.id, block.title)}
           </Typography>
           <Chip
             label={block.timeSignature}
@@ -518,10 +528,12 @@ const BlockCard: React.FC<BlockCardProps> = ({
             variant="caption"
             sx={{ fontSize: 9.5, fontWeight: 700, color: 'text.secondary' }}
           >
-            Key: {block.key}
+            {fillTemplate(t.blockKeyLabel, { key: block.key })}
           </Typography>
           <Typography variant="caption" sx={{ fontSize: 9, opacity: 0.7 }}>
-            Measure {block.category === 'melody' ? '1-2' : '1'}
+            {fillTemplate(t.blockMeasuresLabel, {
+              range: block.category === 'melody' ? '1–2' : '1',
+            })}
           </Typography>
         </Box>
       </Box>

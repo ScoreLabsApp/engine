@@ -27,7 +27,7 @@ describe('Staff', () => {
         },
       ],
     };
-    const staff = Staff.fromJSON(json as any);
+    const staff = Staff.fromJSON(json as unknown as Parameters<typeof Staff.fromJSON>[0]);
     expect(staff.clef).toBe(Clef.Treble);
     expect(staff.measures.length).toBe(1);
   });

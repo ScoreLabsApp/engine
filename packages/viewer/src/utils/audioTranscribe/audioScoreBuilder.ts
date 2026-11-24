@@ -9,6 +9,7 @@
  */
 import {
   calibrateSoloHcqtPosteriors,
+  calibrateVocalPosteriors,
   runPianoAmt,
   runSoloHcqtAmt,
 } from '../../../audio/transcribe/amtRuntime';
@@ -565,8 +566,8 @@ export async function transcribeAudioPcmToScore(
       lowVibrato: profile.vibratoScore < 0.055,
     });
   } else if (soloPost) {
-    const calibSolo = await calibrateSoloHcqtPosteriors(soloPost, env, true);
-    acousticNotes = decodeVocalHumPosteriors(calibSolo, audio22k, 22050);
+    const calibVocal = await calibrateVocalPosteriors(soloPost, audio22k, env);
+    acousticNotes = decodeVocalHumPosteriors(calibVocal, audio22k, 22050);
   }
 
   // Restore exact real-world timestamps when concert-pitch normalization resampled the buffer
@@ -618,8 +619,8 @@ export async function transcribeHumBufferIntoScore(
   const audio22k = resampleMonoPcm(normalized, sampleRate, 22050);
   const env = computeSpectralEnvelope(audio22k, 22050, 100);
   const soloPost = await runSoloHcqtAmt(audio22k);
-  const calibSolo = await calibrateSoloHcqtPosteriors(soloPost, env, true);
-  const decoded = decodeVocalHumPosteriors(calibSolo, audio22k, 22050);
+  const calibVocal = await calibrateVocalPosteriors(soloPost, audio22k, env);
+  const decoded = decodeVocalHumPosteriors(calibVocal, audio22k, 22050);
 
   if (decoded.length === 0) {
     return { nextScore: score, detectedNotes: [] };

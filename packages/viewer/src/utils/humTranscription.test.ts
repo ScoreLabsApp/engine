@@ -159,6 +159,24 @@ describe('snapHumNotesToGrid', () => {
     );
     expect(result[2]).toEqual({ midi: 64, onset: 2, duration: 2 });
   });
+
+  it('recovers onto the click beat after a single late breath without shifting the rest of the take', () => {
+    // 100 bpm (600ms quarter): note 3 arrives 150ms late, then notes 4 & 5 land right back on beats 3 and 4.
+    const qMs = 600;
+    const g = computeSingableGrid(qMs).gridQuarters;
+    const result = snapHumNotesToGrid(
+      [
+        note(60, 0, 540),
+        note(62, 600, 1140),
+        note(64, 1350, 1750), // late entry after breath
+        note(65, 1800, 2340), // recovered onto beat 3
+        note(67, 2400, 2940), // beat 4
+      ],
+      qMs,
+      g,
+    );
+    expect(result.map((n) => n.onset)).toEqual([0, 1, 2, 3, 4]);
+  });
 });
 
 describe('applyHumTranscriptionToScore', () => {

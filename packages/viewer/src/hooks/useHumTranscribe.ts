@@ -86,6 +86,12 @@ export interface UseHumTranscribeOptions {
   playbackSpeed: number;
   /** When present, every take is captured and uploaded as training data. */
   trainingUploader?: HumTrainingUploader;
+  /**
+   * Whether to automatically slow the recording click to 60 BPM when the score is faster.
+   * Defaults to `true` (editor behavior); pass `false` when the caller provides an explicit
+   * recording tempo slider (e.g. phone `HumIdeaDialog`).
+   */
+  defaultSlowRecording?: boolean;
 }
 
 export function useHumTranscribe({
@@ -93,6 +99,7 @@ export function useHumTranscribe({
   onUpdateScore,
   playbackSpeed,
   trainingUploader,
+  defaultSlowRecording = true,
 }: UseHumTranscribeOptions) {
   const captureAudio = DEBUG_CAPTURE_FLAG || !!trainingUploader;
   const uploaderRef = useRef(trainingUploader);
@@ -109,7 +116,7 @@ export function useHumTranscribe({
   const [selectedStartMeasure, setSelectedStartMeasure] = useState<number | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
   const [micError, setMicError] = useState<HumMicError | null>(null);
-  const [slowRecording, setSlowRecording] = useState(canSlowDown);
+  const [slowRecording, setSlowRecording] = useState(defaultSlowRecording && canSlowDown);
   const [freeTempo, setFreeTempo] = useState(false);
   const [currentPitchMidi, setCurrentPitchMidi] = useState<number | null>(null);
   const [currentCents, setCurrentCents] = useState<number | null>(null);
@@ -473,7 +480,7 @@ export function useHumTranscribe({
     }
 
     setStatus('count-in');
-    metronomeRef.current = new Metronome({ accentNote: 'C3', beatNote: 'G2' });
+    metronomeRef.current = new Metronome({ sound: 'click' });
     metronomeRef.current.start({
       beatMs,
       beatsPerMeasure,
@@ -494,12 +501,12 @@ export function useHumTranscribe({
   const openDialog = useCallback(
     (startMeasure: number | null = null) => {
       setSelectedStartMeasure(startMeasure);
-      setSlowRecording(canSlowDown);
+      setSlowRecording(defaultSlowRecording && canSlowDown);
       setIsDialogOpen(true);
       setStatus('dialog-open');
       setLastError(null);
     },
-    [canSlowDown],
+    [canSlowDown, defaultSlowRecording],
   );
 
   const closeDialog = useCallback(() => {

@@ -832,8 +832,6 @@ export class Note {
       crossBarlineBeam: this.crossBarlineBeam || undefined,
       // Legacy field (optional)
       articulation: this.articulations.length > 0 ? this.articulations[0] : undefined,
-      _cx: (this as any)._cx,
-      _cy: (this as any)._cy,
     };
   }
 
@@ -1033,8 +1031,6 @@ export class Note {
       data.nestedTuplets,
       data.crossBarlineBeam,
     );
-    if (data._cx !== undefined) (note as any)._cx = data._cx;
-    if (data._cy !== undefined) (note as any)._cy = data._cy;
     return note;
   }
 }
@@ -1119,8 +1115,6 @@ export interface NoteJSON {
   frenchBeam?: boolean;
   nestedTuplets?: Tuplet[];
   crossBarlineBeam?: 'start' | 'stop' | boolean;
-  _cx?: number;
-  _cy?: number;
 }
 
 /** Field-by-field overrides accepted by {@link Note.copyWith}. */

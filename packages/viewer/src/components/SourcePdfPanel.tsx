@@ -20,6 +20,7 @@ import type * as pdfjsLib from 'pdfjs-dist';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useTranslation } from '../contexts/LanguageContext';
+import { fillTemplate } from '../utils/kidsBlockText';
 
 async function loadPdfJs(): Promise<typeof pdfjsLib> {
   const mod = await import('pdfjs-dist');
@@ -448,7 +449,7 @@ export function SourcePdfPanel({
             <ChevronLeft fontSize="small" />
           </IconButton>
           <Typography variant="caption" color="text.secondary">
-            Page {pageNum} of {pageCount}
+            {fillTemplate(t.sourcePageOf, { current: pageNum, total: pageCount })}
           </Typography>
           <IconButton
             size="small"

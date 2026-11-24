@@ -34,6 +34,7 @@ import {
   formatKeyString,
   useShortcuts,
 } from '../contexts/ShortcutsContext';
+import { pickPlural } from '../i18n/plural';
 import type { ViewerTranslationKey } from '../i18n/translations';
 import { BaseDialog } from './BaseDialog';
 
@@ -186,7 +187,7 @@ const FIXED_BINDINGS: [string, TKey][] = [
 const ALL_SECTION_KEYS = ['fixed', ...CATEGORY_SECTIONS.map((s) => s.category)];
 
 export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const { activeProfile, setPreset, updateKeybinding, getShortcutFor } = useShortcuts();
   const [editing, setEditing] = useState<{
     category: ShortcutCategory;
@@ -453,7 +454,12 @@ export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
             </Typography>
             <Chip
               size="small"
-              label={t.shortcutsCount.replace('{count}', String(rows.length))}
+              label={pickPlural(
+                language,
+                rows.length,
+                t.shortcutsCountOne,
+                t.shortcutsCount,
+              ).replace('{count}', String(rows.length))}
               sx={{ ml: 'auto', mr: 1, fontWeight: 500, fontSize: '0.75rem', height: 22 }}
             />
           </AccordionSummary>
@@ -509,7 +515,7 @@ export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
                                 opacity: currentKey ? 1 : 0.6,
                               }}
                             >
-                              {currentKey ? formatKeyString(currentKey) : 'Unassigned'}
+                              {currentKey ? formatKeyString(currentKey) : t.shortcutUnassigned}
                             </Button>
                           )}
                         </TableCell>

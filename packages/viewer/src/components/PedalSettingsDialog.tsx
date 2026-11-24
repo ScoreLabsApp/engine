@@ -492,7 +492,7 @@ export function PedalSettingsDialog({ open, onClose }: PedalSettingsDialogProps)
                               <Chip
                                 key={k}
                                 size="small"
-                                label={k === ' ' ? 'Space' : k}
+                                label={k === ' ' ? t.keySpace : k}
                                 variant="filled"
                                 sx={{ fontSize: '0.72rem', height: 22 }}
                               />

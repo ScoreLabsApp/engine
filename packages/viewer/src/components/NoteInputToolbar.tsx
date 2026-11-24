@@ -67,6 +67,7 @@ import premiumFeatures from '../config/premium_features.json';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useWorkspace } from '../contexts/WorkspaceContext';
 import { trackDownload } from '../services/downloadTracking';
+import { fillTemplate } from '../utils/kidsBlockText';
 import { formatPartLabels } from '../utils/partLabels';
 import { usePremiumFeatures } from '../utils/tier';
 import { viewDisplayName } from '../utils/viewNames';
@@ -1271,11 +1272,12 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
             <HeroIcon icon={MusicNote} sx={{ fontSize: 40, color: '#33a854' }} />
           </Box>
           <Typography variant="h5" sx={{ fontWeight: 800, mb: 1 }}>
-            Upgrade to {premiumDialogTier.charAt(0).toUpperCase() + premiumDialogTier.slice(1)}
+            {fillTemplate(t.premiumUpgradeTitle, {
+              tier: premiumDialogTier.charAt(0).toUpperCase() + premiumDialogTier.slice(1),
+            })}
           </Typography>
           <Typography variant="body1" sx={{ color: 'text.secondary', mb: 4 }}>
-            {premiumDialogMessage} is a premium feature. Upgrade your plan to unlock professional
-            tools.
+            {fillTemplate(t.premiumUpgradeBody, { feature: premiumDialogMessage })}
           </Typography>
           <Button
             fullWidth
@@ -1365,7 +1367,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
       >
         <MenuItem
           onClick={() => {
-            handlePremiumAction(() => setIsAiHarmonizerDialogOpen(true), 'AI Harmonizer');
+            handlePremiumAction(() => setIsAiHarmonizerDialogOpen(true), t.aiHarmonizer);
             handleAiClose();
           }}
           disabled={!onApplyInfill}
@@ -1393,7 +1395,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
         </MenuItem>
         <MenuItem
           onClick={() => {
-            handlePremiumAction(() => onChordify?.(), 'Chordify');
+            handlePremiumAction(() => onChordify?.(), t.chordify);
             handleAiClose();
           }}
           disabled={!onChordify}
@@ -1483,7 +1485,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
         <MenuItem
           onClick={() => {
             trackDownload('mp3');
-            handlePremiumAction(() => onDownloadMP3?.(), 'MP3 Export');
+            handlePremiumAction(() => onDownloadMP3?.(), t.downloadMP3);
             handleExportClose();
           }}
           disabled={!onDownloadMP3}
@@ -1503,7 +1505,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
         {onGenerateVocalGuide && (
           <MenuItem
             onClick={() => {
-              handlePremiumAction(() => onGenerateVocalGuide(), 'AI Vocal Guide');
+              handlePremiumAction(() => onGenerateVocalGuide(), t.vocalGuide);
               handleExportClose();
             }}
             sx={DROPDOWN_MENU_ITEM_SX}
@@ -1530,7 +1532,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
         <MenuItem
           onClick={() => {
             trackDownload('waterfall');
-            handlePremiumAction(() => setIsWaterfallExportOpen(true), 'Waterfall Video Export');
+            handlePremiumAction(() => setIsWaterfallExportOpen(true), t.waterfallVideoExport);
             handleExportClose();
           }}
           sx={DROPDOWN_MENU_ITEM_SX}
@@ -2020,7 +2022,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
               overflow: 'hidden',
             }}
           >
-            <Tooltip title={isPlaying ? 'Pause' : isPaused ? 'Resume' : t.playTooltip}>
+            <Tooltip title={isPlaying ? t.pause : isPaused ? t.resume : t.playTooltip}>
               <IconButton
                 size="small"
                 onClick={() => (isPlaying ? onPause?.() : onPlay?.())}
@@ -2112,7 +2114,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
             <Tooltip title={t.pageTurnerTitle || 'Smart Page Turner'}>
               <IconButton
                 size="small"
-                onClick={() => handlePremiumAction(() => onOpenPageTurner?.(), 'Smart Page Turner')}
+                onClick={() => handlePremiumAction(() => onOpenPageTurner?.(), t.pageTurnerTitle)}
                 data-testid="page-turner-button-playback-only"
                 sx={{
                   width: 32,
@@ -2184,7 +2186,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                   overflow: 'hidden',
                 }}
               >
-                <Tooltip title={isPlaying ? 'Pause' : isPaused ? 'Resume' : t.playTooltip}>
+                <Tooltip title={isPlaying ? t.pause : isPaused ? t.resume : t.playTooltip}>
                   <IconButton
                     size="small"
                     data-analytics-label={isPlaying ? 'playback_pause' : 'playback_play'}
@@ -2283,7 +2285,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                   <IconButton
                     size="small"
                     onClick={() =>
-                      handlePremiumAction(() => onOpenPageTurner?.(), 'Smart Page Turner')
+                      handlePremiumAction(() => onOpenPageTurner?.(), t.pageTurnerTitle)
                     }
                     data-testid="page-turner-button"
                     data-analytics-label="smart_page_turner"
@@ -2534,7 +2536,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                     <IconButton
                       size="small"
                       onClick={() =>
-                        handlePremiumAction(() => onOpenPageTurner?.(), 'Smart Page Turner')
+                        handlePremiumAction(() => onOpenPageTurner?.(), t.pageTurnerTitle)
                       }
                       data-testid="page-turner-button-rail"
                       data-analytics-label="smart_page_turner"
@@ -2959,11 +2961,11 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                   disableTouchListener
                   title={
                     isPlaying
-                      ? 'Pause'
+                      ? t.pause
                       : isPaused
-                        ? 'Resume'
+                        ? t.resume
                         : isLearningMode
-                          ? 'Play Practice Session'
+                          ? t.playPracticeSession
                           : t.playTooltip
                   }
                 >
@@ -3075,7 +3077,7 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                   <IconButton
                     size="small"
                     onClick={() =>
-                      handlePremiumAction(() => onOpenPageTurner?.(), 'Smart Page Turner')
+                      handlePremiumAction(() => onOpenPageTurner?.(), t.pageTurnerTitle)
                     }
                     data-testid="page-turner-button"
                     sx={{

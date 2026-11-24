@@ -205,7 +205,7 @@ export function PdfExportDialog({
             size="small"
             disabled={copies <= 0}
             onClick={() => changeCopies(viewId, -1)}
-            aria-label="decrease copies"
+            aria-label={t.decreaseCopies}
             sx={{ width: 24, height: 24, border: '1px solid', borderColor: 'divider' }}
           >
             <Remove sx={{ fontSize: 14 }} />
@@ -220,7 +220,7 @@ export function PdfExportDialog({
           <IconButton
             size="small"
             onClick={() => changeCopies(viewId, 1)}
-            aria-label="increase copies"
+            aria-label={t.increaseCopies}
             sx={{ width: 24, height: 24, border: '1px solid', borderColor: 'divider' }}
           >
             <Add sx={{ fontSize: 14 }} />

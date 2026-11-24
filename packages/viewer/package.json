@@ -9,9 +9,9 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/index.d.ts",
       "import": "./dist/score-viewer.js",
-      "require": "./dist/score-viewer.umd.cjs",
-      "types": "./dist/index.d.ts"
+      "require": "./dist/score-viewer.umd.cjs"
     }
   },
   "files": [
@@ -86,8 +86,7 @@
     "seedrandom": "^2.4.4",
     "soundfont-player": "^0.12.0",
     "three": "^0.187.0",
-    "tone": "^15.1.22",
-    "ts-node": "^10.9.2"
+    "tone": "^15.1.22"
   },
   "peerDependencies": {
     "@emotion/react": "^11.14.0",

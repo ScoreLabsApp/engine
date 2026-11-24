@@ -179,6 +179,38 @@ export function estimateTakeOffsetMs(notes: RecordedMidiNote[], quarterMs: numbe
 }
 
 /**
+ * Metric-gravity snap: when a fine grid (16th/32nd) is active, human vocal jitter
+ * of ~70–90ms easily nudges a beat-aligned note onto an adjacent 16th. Comparing
+ * nearby grid slots with a mild bonus for stronger metric beats pulls jittery beat
+ * onsets back onto the beat while preserving genuine 16th/32nd rhythms.
+ */
+function snapOnsetWithMetricGravity(rawQuarters: number, gridQuarters: number): number {
+  const nearest = Math.round(rawQuarters / gridQuarters) * gridQuarters;
+  if (gridQuarters >= 0.5 - EPSILON) return Math.max(0, nearest);
+
+  let bestPos = Math.max(0, nearest);
+  let bestScore = Infinity;
+
+  for (let k = -1; k <= 1; k++) {
+    const cand = nearest + k * gridQuarters;
+    if (cand < -EPSILON) continue;
+    const clamped = Math.max(0, cand);
+    const err = Math.abs(rawQuarters - clamped);
+    const w = metricWeight(clamped);
+    // Mild gravity toward quarter/half/whole beats (0.06q) and eighth beats (0.025q).
+    const bonus = w >= 1 - EPSILON ? 0.06 : w >= 0.5 - EPSILON ? 0.025 : 0;
+    const score = err - bonus;
+
+    if (score < bestScore - EPSILON) {
+      bestScore = score;
+      bestPos = clamped;
+    }
+  }
+
+  return bestPos;
+}
+
+/**
  * Snap recorded notes onto the grid, drop notes that collapse onto an occupied
  * slot, clip monophonic overlaps, then remove breaths: a silence of up to
  * `2 * grid` before the first note or between two notes is treated as imprecise
@@ -199,7 +231,8 @@ export function snapHumNotesToGrid(
   const snapped = [...notes]
     .sort((a, b) => a.startMs - b.startMs)
     .map((note) => {
-      const onset = snap(Math.max(0, note.startMs - offsetMs) / quarterMs);
+      const rawOnsetQ = Math.max(0, note.startMs - offsetMs) / quarterMs;
+      const onset = snapOnsetWithMetricGravity(rawOnsetQ, gridQuarters);
       const end = snap(Math.max(0, note.endMs - offsetMs) / quarterMs);
       return { midi: note.midi, onset, duration: Math.max(gridQuarters, end - onset) };
     });
@@ -239,12 +272,25 @@ export function snapHumNotesToGrid(
   // click, the onsets are what lands on the beat and the releases are what wander,
   // so the earlier note normally just held on to the next onset. Only when the
   // later note sits off the beat and closing the gap from its side puts it on a
-  // stronger one did it come in late: then pull it (and everything after it)
-  // earlier instead.
+  // stronger one did it come in late: then pull it earlier. If a subsequent note
+  // recovers back onto a strong click beat on its own, drop `carry` so one late
+  // breath never permanently shifts the rest of the song off the barlines.
   let carry = 0;
 
   for (let i = 1; i < merged.length; i++) {
-    merged[i].onset -= carry;
+    if (carry > EPSILON) {
+      const shiftedOnset = merged[i].onset - carry;
+      const unshiftedWeight = metricWeight(merged[i].onset);
+      const shiftedWeight = metricWeight(shiftedOnset);
+
+      if (unshiftedWeight >= 0.5 - EPSILON && unshiftedWeight > shiftedWeight + EPSILON) {
+        // Singer recovered onto the click beat — absorb the carry into the previous note's duration.
+        carry = 0;
+      } else {
+        merged[i].onset = shiftedOnset;
+      }
+    }
+
     const gap = merged[i].onset - (merged[i - 1].onset + merged[i - 1].duration);
 
     if (gap > EPSILON && gap <= breathMax) {

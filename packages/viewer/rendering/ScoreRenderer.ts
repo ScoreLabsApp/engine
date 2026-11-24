@@ -28,6 +28,7 @@ import {
 } from '../layouts/LayoutUtils';
 import { MID_BAR_CLEF_GAP_SPACES } from '../layouts/MeasureLayout';
 import { DYNAMIC_SPLIT_SPACES } from '../layouts/StaffSystemLayout';
+import { StripStickyMetrics } from '../layouts/StripStickyLayout';
 import {
   Arpeggio,
   Articulation,
@@ -320,6 +321,93 @@ export class ScoreRenderer {
   /** Where the staff texts of the last rendered page were drawn — see `NoteRenderer`. */
   get staffTextBoxes(): StaffTextBox[] {
     return this.noteRenderer.staffTextBoxes;
+  }
+
+  /**
+   * Render the sticky left header for Strip view: paper backdrop, staff lines,
+   * initial barline / system brace & brackets, active clef / key / time signature,
+   * and optional abbreviated part names.
+   */
+  renderStripStickyHeader(
+    score: Score,
+    systemLayout: StaffSystemLayout,
+    metrics: StripStickyMetrics,
+    pageHeight: number,
+  ): void {
+    this.currentScore = score;
+    const { width, systemStartX, preMeasureLayouts, showPartNames, partLabels, nameRightX } =
+      metrics;
+
+    this.ctx.save();
+    this.ctx.fillStyle = this.bgColor;
+    this.ctx.fillRect(0, 0, width, pageHeight);
+    this.ctx.fillStyle = this.fgColor;
+    this.ctx.strokeStyle = this.fgColor;
+
+    // Synthetic shifted staff layouts so StaffRenderer and drawSystemBrace reuse
+    // 100% of the normal engraving logic at the sticky header's X coordinates.
+    const shiftedStaffLayouts: StaffLayout[] = systemLayout.staffLayouts.map((sl, idx) => {
+      const pml = preMeasureLayouts[idx];
+      return {
+        ...sl,
+        x: systemStartX + pml.width,
+        width: Math.max(0, width - (systemStartX + pml.width)),
+        preMeasureLayout: pml,
+        measureLayouts: [],
+      };
+    });
+
+    const shiftedSystem: StaffSystemLayout = {
+      ...systemLayout,
+      staffLayouts: shiftedStaffLayouts,
+    };
+
+    for (const staffLayout of shiftedStaffLayouts) {
+      this.useStaffScale(staffLayout);
+      this.staffRenderer.drawStaffLines(staffLayout);
+      this.staffRenderer.drawPreMeasure(staffLayout);
+    }
+
+    // Restore score-level scale before system-wide brace/barline and labels.
+    this.staffLs = this.config.staffLineSpacing;
+    this.staffRenderer.setStaffScale(1);
+    this.noteRenderer.setStaffScale(1);
+
+    if (shiftedStaffLayouts.length >= 2) {
+      this.drawSystemBrace(score, shiftedSystem);
+    } else if (shiftedStaffLayouts.length === 1 && this.config.scoreType !== 'chordChart') {
+      const sl = shiftedStaffLayouts[0];
+      const lineCount = sl.staff.lineCount;
+      const halfHeight = sl.staffLineSpacing * (lineCount <= 1 ? 1 : (lineCount - 1) / 2);
+      this.ctx.save();
+      this.ctx.strokeStyle = this.fgColor;
+      this.ctx.lineWidth = this.config.barlineWidth;
+      this.ctx.beginPath();
+      this.ctx.moveTo(systemStartX, sl.y - halfHeight);
+      this.ctx.lineTo(systemStartX, sl.y + halfHeight);
+      this.ctx.stroke();
+      this.ctx.restore();
+    }
+
+    if (showPartNames && partLabels.size > 0) {
+      this.ctx.save();
+      this.ctx.font = getFontString(partNameStyle(this.config), this.config.musicFont);
+      this.ctx.fillStyle = this.fgColor;
+      this.ctx.textAlign = 'right';
+      this.ctx.textBaseline = 'middle';
+
+      const partGroups = this.getPartGroups(shiftedStaffLayouts);
+
+      for (const [pIdx, label] of partLabels.entries()) {
+        const partStaves = partGroups.get(pIdx);
+        if (!partStaves || partStaves.length === 0) continue;
+        const centerY = (partStaves[0].y + partStaves[partStaves.length - 1].y) / 2;
+        this.ctx.fillText(label, nameRightX, centerY);
+      }
+      this.ctx.restore();
+    }
+
+    this.ctx.restore();
   }
 
   render(

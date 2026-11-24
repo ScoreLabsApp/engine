@@ -233,6 +233,7 @@ import {
   SourcePdfRevealTab,
   useStackedSourcePdfLayout,
 } from './SourcePdfPanel';
+import { StripStickyHeader } from './StripStickyHeader';
 import { TabletGestureGuideDialog } from './TabletGestureGuideDialog';
 import { DrumPadDock, TabInputDock } from './TabletInstrumentDock';
 import { TempoDialog } from './TempoDialog';
@@ -713,6 +714,11 @@ export function ScoreCanvas({
     };
   }, [isResizingPdf]);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const stripContentWrapperRef = useRef<HTMLDivElement | null>(null);
+  const stripStickyWidthRef = useRef<number>(0);
+  const handleStripStickyWidthChange = useCallback((widthPx: number) => {
+    stripStickyWidthRef.current = widthPx;
+  }, []);
   const skipNextScroll = useRef(false);
   const waterfallScrollRef = useRef<HTMLDivElement>(null);
   const keyboardScrollRef = useRef<HTMLDivElement>(null);
@@ -3141,7 +3147,10 @@ export function ScoreCanvas({
               zoomLevel;
 
             const container = scrollContainerRef.current;
-            const anchorOffset = container.clientWidth * 0.28;
+            const anchorOffset = Math.max(
+              container.clientWidth * 0.28,
+              stripStickyWidthRef.current + 48,
+            );
             const paddingLeft = isPhone ? 16 : 60;
             const targetScroll = Math.max(0, playheadX + paddingLeft - anchorOffset);
 
@@ -8767,7 +8776,7 @@ export function ScoreCanvas({
                                   ? '0 0 0 1px rgba(51, 168, 84, 0.05), 0 12px 24px -10px rgba(0, 0, 0, 0.1)'
                                   : '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
                             position: 'relative',
-                            overflow: 'hidden',
+                            overflow: 'clip',
                           }}
                         >
                           {isEditMode && (
@@ -8809,6 +8818,7 @@ export function ScoreCanvas({
                           )}
 
                           <div
+                            ref={stripContentWrapperRef}
                             onMouseLeave={() => {
                               setHoveredMeasure(null);
                               setDragStart(null);
@@ -8882,6 +8892,18 @@ export function ScoreCanvas({
                               tiles={tilesByPage[0]}
                               zoomLevel={zoomLevel}
                               scaleWithCssTransform={false}
+                            />
+
+                            <StripStickyHeader
+                              score={viewScore}
+                              layout={layout}
+                              layoutConfig={layoutConfig}
+                              theme={theme || 'light'}
+                              zoomLevel={zoomLevel}
+                              scrollContainerRef={scrollContainerRef}
+                              contentWrapperRef={stripContentWrapperRef}
+                              musicFontReady={musicFontReady}
+                              onStickyWidthChange={handleStripStickyWidthChange}
                             />
 
                             {renderPageTouchAndPenOverlays(0, zoomLevel)}

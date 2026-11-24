@@ -1060,6 +1060,7 @@ export const fr: ViewerTranslationKey = {
   name: 'Nom',
   shortName: 'Nom abrégé',
   partNamesAuto: 'Complet, puis abrégé',
+  hideStripStickyPartNames: 'Masquer les noms abrégés lors du défilement en vue en bande',
   onlyFirstSystem: 'Premier système uniquement',
   everywhere: 'Partout',
   never: 'Jamais',

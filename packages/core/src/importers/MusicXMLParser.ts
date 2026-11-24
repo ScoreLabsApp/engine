@@ -250,6 +250,63 @@ export class MusicXMLParser {
   }
 
   /**
+   * Recombine a `<per-minute>` value that MuseScore split across `<metronome>` and the
+   * immediately following `<direction-type><words>` (e.g. `<per-minute>7</per-minute>`
+   * followed by `<words>6 (…</words>` alongside `<sound tempo="76"/>`).
+   */
+  private reconcileSplitPerMinute(
+    metronome: Element,
+    directionTypes: Element[],
+    perMinuteText: string | null | undefined,
+    bpm: number,
+    duration: Duration,
+    dotCount: number,
+    soundTempo: number,
+  ): { bpm: number; consumed?: { firstNode: Element; digits: string } } {
+    const trimmed = (perMinuteText || '').trim();
+    if (!/^\d+$/.test(trimmed)) return { bpm };
+
+    const metroDtIdx = directionTypes.findIndex(
+      (dt) => this.querySelector(dt, 'metronome') === metronome,
+    );
+    const nextDt = metroDtIdx >= 0 ? directionTypes[metroDtIdx + 1] : undefined;
+    const nextWords = nextDt ? this.querySelectorAll(nextDt, 'words') : [];
+    if (nextWords.length === 0) return { bpm };
+
+    const nextWordsRaw = nextWords
+      .map((n) => (n.textContent || '').replace(MusicXMLParser.PRIVATE_USE, ''))
+      .join('');
+    const match = nextWordsRaw.match(/^(\s*)(\d+)/);
+    if (!match) return { bpm };
+
+    const [, leadingSpace, trailingDigits] = match;
+    const recombined = parseInt(trimmed + trailingDigits, 10);
+    const beatQuarters = calculateDurationValue(duration, dotCount);
+    const hasSoundTempo = Number.isFinite(soundTempo) && soundTempo > 0;
+
+    const matchesSoundTempo =
+      hasSoundTempo &&
+      Math.abs(recombined * beatQuarters - soundTempo) <= 1 &&
+      Math.abs(bpm * beatQuarters - soundTempo) > 1;
+    const implausibleWithoutSound =
+      !hasSoundTempo &&
+      leadingSpace === '' &&
+      bpm < 20 &&
+      recombined >= 20 &&
+      recombined <= 400 &&
+      !/^\d+\s*(?:st|nd|rd|th)\b/i.test(nextWordsRaw);
+
+    if (matchesSoundTempo || implausibleWithoutSound) {
+      return {
+        bpm: recombined,
+        consumed: { firstNode: nextWords[0], digits: trailingDigits },
+      };
+    }
+
+    return { bpm };
+  }
+
+  /**
    * Decide whether a staff's notes keep the stem directions the file gave them.
    *
    * On a staff with one voice the engine's own rule is the better one — it follows the note
@@ -2035,6 +2092,7 @@ export class MusicXMLParser {
           const harmonyData = this.parseHarmony(child);
           if (harmonyData) pendingChord = harmonyData;
         } else if (child.nodeName === 'direction') {
+          const directionTypes = this.querySelectorAll(child, 'direction-type');
           const metronome = this.querySelector(child, 'metronome');
 
           const soundTempo = parseFloat(
@@ -2044,6 +2102,8 @@ export class MusicXMLParser {
           if (mIdx === 0 && Number.isFinite(soundTempo) && this.openingSoundTempo === undefined) {
             this.openingSoundTempo = soundTempo;
           }
+
+          let consumedSplitDigits: { firstNode: Element; digits: string } | undefined;
 
           if (metronome) {
             if (mIdx === 0) this.hasOpeningMetronomeMark = true;
@@ -2076,11 +2136,22 @@ export class MusicXMLParser {
                 },
               };
             } else {
-              const bpm = parseInt(perMinuteText || '120');
+              const duration = this.mapDuration(beatUnit);
               const dotCount = this.querySelectorAll(metronome, 'beat-unit-dot').length;
+              const parsedBpm = parseInt(perMinuteText || '120', 10);
+              const reconciled = this.reconcileSplitPerMinute(
+                metronome,
+                directionTypes,
+                perMinuteText,
+                parsedBpm,
+                duration,
+                dotCount,
+                soundTempo,
+              );
+              consumedSplitDigits = reconciled.consumed;
               measureTempo = {
-                bpm,
-                duration: this.mapDuration(beatUnit),
+                bpm: reconciled.bpm,
+                duration,
                 dotCount,
                 text: measureTempo?.text,
                 metricModulation: measureTempo?.metricModulation,
@@ -2093,7 +2164,6 @@ export class MusicXMLParser {
           // Several `<words>` inside one `<direction-type>` are one instruction split into
           // runs — a font change, a line break — so they are read as the one string they
           // spell. Separate `<direction-type>` elements are separate marks and stay apart.
-          const directionTypes = this.querySelectorAll(child, 'direction-type');
           const wordsRuns = directionTypes
             .map((dt) => this.querySelectorAll(dt, 'words'))
             .filter((run) => run.length > 0);
@@ -2113,7 +2183,17 @@ export class MusicXMLParser {
           }
 
           for (const wordsNodes of labelsALine ? [] : wordsRuns) {
-            const wordsText = MusicXMLParser.readWords(wordsNodes);
+            let wordsText = MusicXMLParser.readWords(wordsNodes);
+
+            if (
+              consumedSplitDigits &&
+              wordsNodes[0] === consumedSplitDigits.firstNode &&
+              wordsText.startsWith(consumedSplitDigits.digits)
+            ) {
+              const remainder = wordsText.slice(consumedSplitDigits.digits.length).trim();
+              wordsText = MusicXMLParser.METRONOME_IN_WORDS.test(remainder) ? '' : remainder;
+            }
+
             const normalizedWords = wordsText.toLowerCase();
             let roadmapWord: string | undefined;
 

@@ -1051,6 +1051,7 @@ export const en = {
   name: 'Name',
   shortName: 'Short Name',
   partNamesAuto: 'Full, then abbreviated',
+  hideStripStickyPartNames: 'Hide short names while scrolling in Strip view',
   onlyFirstSystem: 'Only First System',
   everywhere: 'Everywhere',
   never: 'Never',

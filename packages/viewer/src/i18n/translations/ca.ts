@@ -1055,6 +1055,7 @@ export const ca: ViewerTranslationKey = {
   name: 'Nom',
   shortName: 'Nom curt',
   partNamesAuto: 'Complet i després abreujat',
+  hideStripStickyPartNames: 'Amaga els noms abreujats en desplaçar-te a la vista en tira',
   onlyFirstSystem: 'Només al primer sistema',
   everywhere: 'A tot arreu',
   never: 'Mai',

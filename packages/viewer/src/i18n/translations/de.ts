@@ -1059,6 +1059,7 @@ export const de: ViewerTranslationKey = {
   name: 'Name',
   shortName: 'Kurzname',
   partNamesAuto: 'Voll, danach abgekürzt',
+  hideStripStickyPartNames: 'Abgekürzte Namen beim Scrollen in der Endlosansicht ausblenden',
   onlyFirstSystem: 'Nur erstes System',
   everywhere: 'Überall',
   never: 'Nie',

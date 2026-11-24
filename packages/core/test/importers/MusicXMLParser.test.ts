@@ -2147,4 +2147,91 @@ describe('a score with no metronome mark', () => {
       ]);
     });
   });
+
+  describe('MuseScore split <per-minute> digits', () => {
+    it('recombines split digits when they match <sound tempo> and strips the stray leading digits', () => {
+      const score = parser.parse(
+        withDirection(`<direction placement="above">
+          <direction-type><words>Andante  </words></direction-type>
+          <direction-type>
+            <metronome parentheses="no">
+              <beat-unit>quarter</beat-unit>
+              <per-minute>7</per-minute>
+            </metronome>
+          </direction-type>
+          <direction-type>
+            <words>6 (</words>
+            <words font-family="MScore Text">&#xECA7;</words>
+            <words>=</words>
+            <words font-family="MScore Text">&#xECA5;</words>
+            <words>)</words>
+            <words>Entrance of the Parents</words>
+          </direction-type>
+          <sound tempo="76" />
+        </direction>`),
+      );
+
+      const measure = score.parts[0].staves[0].measures[0];
+      expect(measure.tempo?.bpm).toBe(76);
+      expect(measure.tempo?.text).toBe('Andante');
+      expect(measure.systemText).not.toMatch(/^6\b/);
+    });
+
+    it('recombines split digits for dotted beat units against quarter-note <sound tempo>', () => {
+      const score = parser.parse(
+        withDirection(`<direction placement="above">
+          <direction-type>
+            <metronome>
+              <beat-unit>quarter</beat-unit>
+              <beat-unit-dot />
+              <per-minute>1</per-minute>
+            </metronome>
+          </direction-type>
+          <direction-type><words>20</words></direction-type>
+          <sound tempo="180" />
+        </direction>`),
+      );
+
+      const measure = score.parts[0].staves[0].measures[0];
+      expect(measure.tempo?.bpm).toBe(120);
+      expect(measure.systemText).toBeUndefined();
+    });
+
+    it('recombines implausibly low <per-minute> with flush trailing digits when <sound tempo> is absent', () => {
+      const score = parser.parse(
+        withDirection(`<direction placement="above">
+          <direction-type>
+            <metronome>
+              <beat-unit>quarter</beat-unit>
+              <per-minute>7</per-minute>
+            </metronome>
+          </direction-type>
+          <direction-type><words>6</words></direction-type>
+        </direction>`),
+      );
+
+      const measure = score.parts[0].staves[0].measures[0];
+      expect(measure.tempo?.bpm).toBe(76);
+      expect(measure.systemText).toBeUndefined();
+    });
+
+    it('does not alter a normal <per-minute> followed by unrelated numbered words', () => {
+      const score = parser.parse(
+        withDirection(`<direction placement="above">
+          <direction-type>
+            <metronome>
+              <beat-unit>quarter</beat-unit>
+              <per-minute>120</per-minute>
+            </metronome>
+          </direction-type>
+          <direction-type><words>1st time only</words></direction-type>
+          <sound tempo="120" />
+        </direction>`),
+      );
+
+      const measure = score.parts[0].staves[0].measures[0];
+      expect(measure.tempo?.bpm).toBe(120);
+      expect(measure.systemText).toBe('1st time only');
+    });
+  });
 });

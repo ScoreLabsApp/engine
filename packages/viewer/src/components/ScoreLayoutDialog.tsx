@@ -801,6 +801,25 @@ export function ScoreLayoutDialog({
                     <MenuItem value="firstSystem">{t.onlyFirstSystem}</MenuItem>
                     <MenuItem value="never">{t.never}</MenuItem>
                   </Select>
+                  <FormControlLabel
+                    sx={{ mt: 0.75, ml: 0 }}
+                    control={
+                      <Switch
+                        size="small"
+                        disabled={localConfig.partNameDisplay === 'never'}
+                        checked={Boolean(localConfig.hideStripStickyPartNames)}
+                        onChange={(e) => handleChange('hideStripStickyPartNames', e.target.checked)}
+                      />
+                    }
+                    label={
+                      <Typography
+                        variant="caption"
+                        sx={{ fontWeight: 500, color: 'text.secondary' }}
+                      >
+                        {t.hideStripStickyPartNames}
+                      </Typography>
+                    }
+                  />
                 </Box>
 
                 <Box>

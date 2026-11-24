@@ -66,6 +66,11 @@ export interface LayoutConfig {
    * than one part is shown (Gould); nothing on a solo part. The others are explicit choices.
    */
   partNameDisplay: 'auto' | 'everywhere' | 'firstSystem' | 'never';
+  /**
+   * Hide abbreviated part names inside the sticky left header while scrolling horizontally in
+   * Strip view (keeping only the brace/brackets, clef, key signature and time signature).
+   */
+  hideStripStickyPartNames?: boolean;
   groupMultiMeasureRests: boolean;
   /**
    * Automatically choose page breaks at multi-bar rests or silent bars near the bottom of a page
@@ -448,6 +453,7 @@ export const DEFAULT_LAYOUT_CONFIG: LayoutConfig = {
   measureNumberMode: 'system',
   measureNumberInterval: 5,
   partNameDisplay: 'auto',
+  hideStripStickyPartNames: false,
   groupMultiMeasureRests: false,
   titleStyle: {
     fontFamily: 'Georgia, serif',

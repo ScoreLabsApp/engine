@@ -1057,6 +1057,7 @@ export const es: ViewerTranslationKey = {
   name: 'Nombre',
   shortName: 'Nombre corto',
   partNamesAuto: 'Completo y después abreviado',
+  hideStripStickyPartNames: 'Ocultar los nombres abreviados al desplazarse en la vista en tira',
   onlyFirstSystem: 'Solo en el primer sistema',
   everywhere: 'En todas partes',
   never: 'Nunca',

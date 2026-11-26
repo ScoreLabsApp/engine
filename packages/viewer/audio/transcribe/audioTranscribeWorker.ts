@@ -5,24 +5,44 @@
  * Viterbi decoding, rubato beat tracking, and 2-hand engraving completely off
  * the browser main thread (0 ms UI blocking / INP impact).
  */
-import type { ScoreJSON } from '../../models/Score';
+import { Score, type ScoreJSON } from '../../models/Score';
 import type { TimeSignature } from '../../models/types';
 import {
   MeasureAudioSpan,
   TranscribeAudioOptions,
   TranscriptionProgressStage,
   transcribeAudioPcmToScore,
+  transcribeHumBufferIntoScore,
 } from '../../src/utils/audioTranscribe/audioScoreBuilder';
+import type { RecordedMidiNote, TranscribeStaffTarget } from '../../src/utils/transcribe';
 import { AudioDurationLimitError } from './audioDsp';
 import type { InstrumentProfileResult } from './instrumentProfiler';
 import type { DecodedNoteEvent, DecodedPedalSpan } from './noteDecoder';
 
-export interface AudioTranscribeWorkerRequest {
+export interface AudioTranscribeFileWorkerRequest {
+  kind?: 'file';
   id: number;
   pcmBuffer: ArrayBuffer;
   sampleRate: number;
   options: Omit<TranscribeAudioOptions, 'onProgress'>;
 }
+
+export interface AudioTranscribeHumWorkerRequest {
+  kind: 'hum';
+  id: number;
+  pcmBuffer: ArrayBuffer;
+  sampleRate: number;
+  scoreJson: ScoreJSON;
+  target: TranscribeStaffTarget;
+  playbackSpeed: number;
+  startMeasure: number;
+  recordingQuarterMs?: number;
+  clickAligned: boolean;
+}
+
+export type AudioTranscribeWorkerRequest =
+  | AudioTranscribeFileWorkerRequest
+  | AudioTranscribeHumWorkerRequest;
 
 export interface SerializedBeatMap {
   bpm: number;
@@ -42,6 +62,11 @@ export interface AudioTranscribeWorkerSuccessPayload {
   measureAudioSpans: MeasureAudioSpan[];
 }
 
+export interface AudioTranscribeHumSuccessPayload {
+  scoreJson: ScoreJSON;
+  detectedNotes: RecordedMidiNote[];
+}
+
 export type AudioTranscribeWorkerMessage =
   | {
       id: number;
@@ -53,6 +78,11 @@ export type AudioTranscribeWorkerMessage =
       id: number;
       type: 'result';
       payload: AudioTranscribeWorkerSuccessPayload;
+    }
+  | {
+      id: number;
+      type: 'hum-result';
+      payload: AudioTranscribeHumSuccessPayload;
     }
   | {
       id: number;
@@ -71,12 +101,37 @@ interface WorkerGlobalLike {
 const workerScope = globalThis as unknown as WorkerGlobalLike;
 
 workerScope.onmessage = async (event: MessageEvent<AudioTranscribeWorkerRequest>) => {
-  const { id, pcmBuffer, sampleRate, options } = event.data;
+  const req = event.data;
+  const { id, pcmBuffer, sampleRate } = req;
 
   try {
     const monoSamples = new Float32Array(pcmBuffer);
+
+    if (req.kind === 'hum') {
+      const score = Score.fromJSON(req.scoreJson);
+      const { nextScore, detectedNotes } = await transcribeHumBufferIntoScore(
+        score,
+        req.target,
+        monoSamples,
+        sampleRate,
+        req.playbackSpeed,
+        req.startMeasure,
+        req.recordingQuarterMs,
+        req.clickAligned,
+      );
+      workerScope.postMessage({
+        id,
+        type: 'hum-result',
+        payload: {
+          scoreJson: nextScore.toJSON(),
+          detectedNotes,
+        },
+      });
+      return;
+    }
+
     const result = await transcribeAudioPcmToScore(monoSamples, sampleRate, {
-      ...options,
+      ...req.options,
       onProgress: (stage, progress) => {
         workerScope.postMessage({ id, type: 'progress', stage, progress });
       },

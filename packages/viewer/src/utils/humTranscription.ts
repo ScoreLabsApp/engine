@@ -20,9 +20,12 @@
 import { Measure } from '../../models/Measure';
 import { Note } from '../../models/Note';
 import { NoteSet } from '../../models/NoteSet';
+import { Part } from '../../models/Part';
 import { Pitch } from '../../models/Pitch';
 import { Score } from '../../models/Score';
+import { Staff } from '../../models/Staff';
 import { KeySignature, decomposeDuration } from '../../models/types';
+import { estimateKeyFifths } from './audioTranscribe/keyAndSpelling';
 import { spellMidiInKey } from './humToScoreUtils';
 import {
   RecordedMidiNote,
@@ -469,4 +472,119 @@ export function applyHumTranscriptionToScore(
   }
 
   return score.replaceStaff(target.partIndex, target.staffIndex, staff.withMeasures(newMeasures));
+}
+
+export interface PolishedHumScoreResult {
+  score: Score;
+  keyFifths: number;
+  noteCount: number;
+  measureCount: number;
+  medianMidi: number | null;
+}
+
+/**
+ * Post-processes a newly recorded phone Hum Idea score:
+ *  1. Trims trailing all-rest measures past the last sounding bar (keeping at least 1 bar).
+ *  2. Estimates the musical key signature (when >= 4 notes) and re-spells every pitch in that key.
+ *  3. Returns summary stats (`keyFifths`, `noteCount`, `measureCount`, `medianMidi`) for preview UI.
+ */
+export function polishHumIdeaScore(
+  score: Score,
+  options: { autoKey?: boolean; trimTrailingEmptyBars?: boolean } = {},
+): PolishedHumScoreResult {
+  const autoKey = options.autoKey ?? true;
+  const trimTrailing = options.trimTrailingEmptyBars ?? true;
+
+  const keyInput: Array<{ midi: number; onsetQuarter: number; durationQuarter: number }> = [];
+  const midis: number[] = [];
+  let lastSoundingMeasure = 0;
+
+  for (const part of score.parts) {
+    for (const staff of part.staves) {
+      let barStartQ = 0;
+
+      staff.measures.forEach((measure, mIdx) => {
+        let hasSound = false;
+        const ts = score.getTimeSignatureAt(mIdx);
+        const barLenQ = ts.beats * (4 / ts.beatType);
+
+        for (const voice of measure.voices) {
+          let cursor = 0;
+
+          for (const ns of voice) {
+            const first = ns.notes[0];
+            if (!first) continue;
+            const durQ = first.getDurationValue();
+
+            for (const n of ns.notes) {
+              if (!n.isRest && n.pitch) {
+                hasSound = true;
+                midis.push(n.pitch.midiNumber);
+                keyInput.push({
+                  midi: n.pitch.midiNumber,
+                  onsetQuarter: barStartQ + cursor,
+                  durationQuarter: durQ,
+                });
+              }
+            }
+            cursor += durQ;
+          }
+        }
+
+        if (hasSound && mIdx > lastSoundingMeasure) {
+          lastSoundingMeasure = mIdx;
+        }
+        barStartQ += barLenQ;
+      });
+    }
+  }
+
+  const keyFifths =
+    autoKey && keyInput.length >= 4
+      ? estimateKeyFifths(keyInput).fifths
+      : score.keySignature.fifths;
+  const targetMeasureCount = trimTrailing
+    ? lastSoundingMeasure + 1
+    : (score.parts[0]?.staves[0]?.measures.length ?? 1);
+
+  const newParts = score.parts.map((part) => {
+    const newStaves = part.staves.map((staff) => {
+      const sliced = trimTrailing
+        ? staff.measures.slice(0, Math.max(1, targetMeasureCount))
+        : staff.measures;
+      const respelled = sliced.map((measure) => {
+        const nextVoices = measure.voices.map((voice) =>
+          voice.map((ns) => {
+            const nextNotes = ns.notes.map((n) => {
+              if (n.isRest || !n.pitch) return n;
+              const { step, alter, octave } = spellMidiInKey(n.pitch.midiNumber, keyFifths);
+              return n.withPitch(new Pitch(n.pitch.midiNumber, step, alter, octave));
+            });
+            return new NoteSet(nextNotes);
+          }),
+        );
+        return measure.withVoices(nextVoices).withKeySignature({ fifths: keyFifths });
+      });
+      return new Staff(staff.clef, respelled);
+    });
+    return new Part(part.name, newStaves, part.abbreviation, part.instrument);
+  });
+
+  midis.sort((a, b) => a - b);
+  const medianMidi = midis.length > 0 ? midis[Math.floor(midis.length / 2)] : null;
+  const polished = new Score(
+    score.title,
+    score.composer,
+    { fifths: keyFifths },
+    newParts,
+    score.bpm,
+  );
+
+  return {
+    score: polished,
+    keyFifths,
+    noteCount: midis.length,
+    measureCount: Math.max(1, targetMeasureCount),
+    medianMidi,
+  };
 }

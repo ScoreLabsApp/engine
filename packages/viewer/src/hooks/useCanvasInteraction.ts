@@ -1431,7 +1431,7 @@ export function useCanvasInteraction(props: InteractionHandlersProps) {
       if (pIdx === 0 && layout && layout.pages.length > 0) {
         const page = layout.pages[0];
 
-        if (page.isCoverPage || score.hasCoverPage) {
+        if (page.isCoverPage) {
           if (isEditMode) setIsScoreInfoDialogOpen(true);
           cleanupDrag();
           return;

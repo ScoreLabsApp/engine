@@ -109,6 +109,62 @@ export function calculateStaffLayout(
   let nextMeasureNumber = measureNumberStartIndex;
   let currentX = x;
 
+  // Behind Bars p. 9: A mid-system preparatory clef is drawn before the barline, shifting the
+  // barline right by clefShift on all staves joined with it. Compute the joined staves once per
+  // staff (not once per measure).
+  const joinedStaves: Staff[] = (() => {
+    if (!score) return [staff];
+    if (config.connectBarlines) {
+      const all: Staff[] = [];
+
+      for (let pIdx = 0; pIdx < score.parts.length; pIdx++) {
+        const staves = score.parts[pIdx].staves;
+        for (let sIdx = 0; sIdx < staves.length; sIdx++) all.push(staves[sIdx]);
+      }
+      return all;
+    }
+
+    const joinedPartIndices = new Set<number>([partIndex]);
+
+    if (score.staffGroups) {
+      const currentPartId = score.parts[partIndex]?.id;
+
+      if (currentPartId) {
+        for (const sg of score.staffGroups) {
+          if (sg.barlinesThrough && sg.partIds && sg.partIds.includes(currentPartId)) {
+            const partIdSet = new Set(sg.partIds);
+
+            for (let pIdx = 0; pIdx < score.parts.length; pIdx++) {
+              if (partIdSet.has(score.parts[pIdx].id)) joinedPartIndices.add(pIdx);
+            }
+          }
+        }
+      }
+    }
+
+    const list: Staff[] = [];
+
+    for (const pIdx of joinedPartIndices) {
+      const staves = score.parts[pIdx]?.staves;
+      if (staves) for (let sIdx = 0; sIdx < staves.length; sIdx++) list.push(staves[sIdx]);
+    }
+    return list;
+  })();
+
+  const maxClefBarlineShiftAt = (barIdx: number): number => {
+    let maxShift = 0;
+
+    for (let sIdx = 0; sIdx < joinedStaves.length; sIdx++) {
+      const c = joinedStaves[sIdx].measures[barIdx]?.clef;
+
+      if (c) {
+        const shift = midSystemClefOffsets(c, staffConfig).barlineX;
+        if (shift > maxShift) maxShift = shift;
+      }
+    }
+    return maxShift;
+  };
+
   for (let i = 0; i < measuresToRender.length; i++) {
     const measure = measuresToRender[i];
     const ownTimeSignature = measure.timeSignature;
@@ -148,60 +204,15 @@ export function calculateStaffLayout(
         score?.measureMetadata[measureStartIndex + i]?.movementTitle,
       );
 
-    // Behind Bars p. 9: A mid-system preparatory clef is drawn before the barline, shifting the
-    // barline right by clefShift on all staves joined with it. Compute the shifts on this staff's
-    // barlines so whole-bar rests centre accurately between the drawn barlines.
-    const joinedPartIndices = new Set<number>([partIndex]);
-
-    if (config.connectBarlines && score) {
-      score.parts.forEach((_, pIdx) => joinedPartIndices.add(pIdx));
-    } else if (score?.staffGroups) {
-      for (const sg of score.staffGroups) {
-        if (sg.barlinesThrough && sg.partIds) {
-          const partIdSet = new Set(sg.partIds);
-          const currentPartId = score.parts[partIndex]?.id;
-
-          if (currentPartId && partIdSet.has(currentPartId)) {
-            score.parts.forEach((p, pIdx) => {
-              if (partIdSet.has(p.id)) joinedPartIndices.add(pIdx);
-            });
-          }
-        }
-      }
-    }
-
-    const joinedStaves = score
-      ? Array.from(joinedPartIndices).flatMap((pIdx) => score.parts[pIdx]?.staves ?? [])
-      : [staff];
-
     const mIdx = measureStartIndex + i;
     const nextMIdx = mIdx + 1;
-    const hasNextStart = (score?.measureMetadata[nextMIdx]?.repeats || []).some(
-      (r) => r.type === 'start',
-    );
+    const nextRepeats = score?.measureMetadata[nextMIdx]?.repeats;
+    const hasNextStart = nextRepeats ? nextRepeats.some((r) => r.type === 'start') : false;
     const closingClefShift =
-      !hasNextStart && i < measuresToRender.length - 1
-        ? Math.max(
-            0,
-            ...joinedStaves.map((s) => {
-              const c = s.measures[nextMIdx]?.clef;
-              return c ? midSystemClefOffsets(c, staffConfig).barlineX : 0;
-            }),
-          )
-        : 0;
-    const hasCurrentStart = (score?.measureMetadata[mIdx]?.repeats || []).some(
-      (r) => r.type === 'start',
-    );
-    const openingClefShift =
-      i > 0 && !hasCurrentStart
-        ? Math.max(
-            0,
-            ...joinedStaves.map((s) => {
-              const c = s.measures[mIdx]?.clef;
-              return c ? midSystemClefOffsets(c, staffConfig).barlineX : 0;
-            }),
-          )
-        : 0;
+      !hasNextStart && i < measuresToRender.length - 1 ? maxClefBarlineShiftAt(nextMIdx) : 0;
+    const currRepeats = score?.measureMetadata[mIdx]?.repeats;
+    const hasCurrentStart = currRepeats ? currRepeats.some((r) => r.type === 'start') : false;
+    const openingClefShift = i > 0 && !hasCurrentStart ? maxClefBarlineShiftAt(mIdx) : 0;
 
     const measureLayout = calculateMeasureLayout(
       measureForLayout,

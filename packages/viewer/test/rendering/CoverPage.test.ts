@@ -145,4 +145,46 @@ describe('Cover Page Rendering', () => {
     expect(renderedTexts).toContain('Richard Wagner');
     expect(renderedTexts).toContain('Overture');
   });
+
+  it('hides the cover page and renders music in stripMode even when score.hasCoverPage is true', () => {
+    const part = new Part('Piano', [
+      new Staff(Clef.Treble, [
+        new Measure(
+          [[new NoteSet([new Note(Duration.Quarter, new Pitch(60, 0, 0, 4))])]],
+          { fifths: 0 },
+          Clef.Treble,
+        ),
+      ]),
+    ]);
+
+    const score = new Score(
+      'Hidden Cover Title',
+      'Test Composer',
+      { fifths: 0 },
+      [part],
+      120,
+      Duration.Quarter,
+    ).withHasCoverPage(true);
+
+    const stripConfig = { ...DEFAULT_LAYOUT_CONFIG, stripMode: true, pageless: true };
+    const layout = calculateScoreLayout(score, stripConfig);
+    expect(layout.pages).toHaveLength(1);
+    expect(layout.pages[0].isCoverPage).toBeFalsy();
+    expect(layout.pages[0].systemLayouts.length).toBeGreaterThan(0);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(layout.pages[0].width);
+    canvas.height = Math.ceil(layout.pages[0].height);
+    const ctx = canvas.getContext('2d')!;
+    const fillTextSpy = vi.spyOn(ctx, 'fillText');
+    const strokeSpy = vi.spyOn(ctx, 'stroke');
+
+    const renderer = new ScoreRenderer(ctx, stripConfig);
+    renderer.render(score, layout, 0);
+
+    const renderedTexts = fillTextSpy.mock.calls.map((call) => String(call[0]));
+    expect(renderedTexts).not.toContain('Hidden Cover Title');
+    expect(renderedTexts).not.toContain('Test Composer');
+    expect(strokeSpy).toHaveBeenCalled();
+  });
 });

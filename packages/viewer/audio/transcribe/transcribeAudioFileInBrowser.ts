@@ -11,10 +11,13 @@ import {
   AudioTranscriptionResult,
   TranscribeAudioOptions,
   transcribeAudioPcmToScore,
+  transcribeHumBufferIntoScore,
 } from '../../src/utils/audioTranscribe/audioScoreBuilder';
 import type { BeatMapResult } from '../../src/utils/audioTranscribe/beatAndMeterTracker';
+import type { RecordedMidiNote, TranscribeStaffTarget } from '../../src/utils/transcribe';
 import { AudioDurationLimitError, MAX_AUDIO_DURATION_SEC } from './audioDsp';
 import type {
+  AudioTranscribeHumWorkerRequest,
   AudioTranscribeWorkerMessage,
   AudioTranscribeWorkerRequest,
   SerializedBeatMap,
@@ -235,19 +238,21 @@ export async function runPcmTranscriptionInWorker(
       return;
     }
 
-    try {
-      const score = Score.fromJSON(msg.payload.scoreJson).withAutoBeam() as Score;
-      resolve({
-        score,
-        acousticNotes: msg.payload.acousticNotes,
-        pedalSpans: msg.payload.pedalSpans,
-        profile: msg.payload.profile,
-        beatMap: hydrateBeatMap(msg.payload.beatMap),
-        measureConfidence: msg.payload.measureConfidence,
-        measureAudioSpans: msg.payload.measureAudioSpans,
-      });
-    } catch (err) {
-      reject(new Error('Failed to reconstruct transcribed score', { cause: err }));
+    if (msg.type === 'result') {
+      try {
+        const score = Score.fromJSON(msg.payload.scoreJson).withAutoBeam() as Score;
+        resolve({
+          score,
+          acousticNotes: msg.payload.acousticNotes,
+          pedalSpans: msg.payload.pedalSpans,
+          profile: msg.payload.profile,
+          beatMap: hydrateBeatMap(msg.payload.beatMap),
+          measureConfidence: msg.payload.measureConfidence,
+          measureAudioSpans: msg.payload.measureAudioSpans,
+        });
+      } catch (err) {
+        reject(new Error('Failed to reconstruct transcribed score', { cause: err }));
+      }
     }
   };
 
@@ -301,5 +306,121 @@ export async function transcribeAudioFileToScore(
     ...options,
     title: options.title || defaultTitle,
     maxDurationSec: maxDur,
+  });
+}
+
+/**
+ * Offloads `transcribeHumBufferIntoScore` (SwiftF0 + solo_hcqt + vocal_calib + Viterbi)
+ * into `audioTranscribeWorker.ts` so mobile/desktop UI never blocks during transcription.
+ * Falls back cleanly to main-thread execution when Web Workers are unavailable (e.g. unit tests).
+ */
+export async function runHumTranscriptionInWorker(
+  score: Score,
+  target: TranscribeStaffTarget,
+  monoSamples: Float32Array,
+  sampleRate: number,
+  playbackSpeed: number,
+  startMeasure = 0,
+  recordingQuarterMs?: number,
+  clickAligned = true,
+): Promise<{ nextScore: Score; detectedNotes: RecordedMidiNote[] }> {
+  if (monoSamples.length === 0 || sampleRate <= 0) {
+    return { nextScore: score, detectedNotes: [] };
+  }
+
+  if (typeof Worker === 'undefined') {
+    return transcribeHumBufferIntoScore(
+      score,
+      target,
+      monoSamples,
+      sampleRate,
+      playbackSpeed,
+      startMeasure,
+      recordingQuarterMs,
+      clickAligned,
+    );
+  }
+
+  let worker: Worker;
+
+  try {
+    worker = new Worker(new URL('./audioTranscribeWorker.ts', import.meta.url), {
+      type: 'module',
+    });
+  } catch {
+    return transcribeHumBufferIntoScore(
+      score,
+      target,
+      monoSamples,
+      sampleRate,
+      playbackSpeed,
+      startMeasure,
+      recordingQuarterMs,
+      clickAligned,
+    );
+  }
+
+  const reqId = nextWorkerReqId++;
+
+  return new Promise<{ nextScore: Score; detectedNotes: RecordedMidiNote[] }>((resolve, reject) => {
+    const cleanup = () => {
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
+    };
+
+    worker.onmessage = (event: MessageEvent<AudioTranscribeWorkerMessage>) => {
+      const msg = event.data;
+      if (!msg || msg.id !== reqId) return;
+      if (msg.type === 'progress') return;
+
+      cleanup();
+
+      if (msg.type === 'error') {
+        reject(new Error(msg.message));
+        return;
+      }
+
+      if (msg.type === 'hum-result') {
+        try {
+          const nextScore = Score.fromJSON(msg.payload.scoreJson);
+          resolve({ nextScore, detectedNotes: msg.payload.detectedNotes });
+        } catch (err) {
+          reject(new Error('Failed to reconstruct hum-transcribed score', { cause: err }));
+        }
+      }
+    };
+
+    worker.onerror = (event: ErrorEvent) => {
+      cleanup();
+      reject(
+        new Error(event.message || 'Hum transcription worker crashed', { cause: event.error }),
+      );
+    };
+
+    const transferablePcm =
+      monoSamples.byteOffset === 0 && monoSamples.byteLength === monoSamples.buffer.byteLength
+        ? monoSamples
+        : new Float32Array(monoSamples);
+
+    const req: AudioTranscribeHumWorkerRequest = {
+      kind: 'hum',
+      id: reqId,
+      pcmBuffer: transferablePcm.buffer as ArrayBuffer,
+      sampleRate,
+      scoreJson: score.toJSON(),
+      target,
+      playbackSpeed,
+      startMeasure,
+      recordingQuarterMs,
+      clickAligned,
+    };
+
+    try {
+      worker.postMessage(req, [req.pcmBuffer]);
+    } catch (err) {
+      cleanup();
+      reject(new Error('Failed to send hum audio buffer to worker', { cause: err }));
+    }
   });
 }

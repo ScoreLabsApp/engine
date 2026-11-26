@@ -79,7 +79,7 @@ import {
   findMarkingBoxAt,
   sameAnchor,
 } from '../../rendering/Markings';
-import { ScoreRenderer } from '../../rendering/ScoreRenderer';
+import { ScoreRenderer, tileStaffClipPad } from '../../rendering/ScoreRenderer';
 import { useTranslation } from '../contexts/LanguageContext';
 import { useShortcuts } from '../contexts/ShortcutsContext';
 import { useWorkspace } from '../contexts/WorkspaceContext';
@@ -218,6 +218,7 @@ import { MountWhileOpen } from './MountWhileOpen';
 import { MovementDialog } from './MovementDialog';
 import { MovementNavigator } from './MovementNavigator';
 import { NoteDuration, NoteInputToolbar, PlaybackTimeline } from './NoteInputToolbar';
+import { NoteInputStrip } from './Toolbar/NoteInputStrip';
 import { PageTurnerDialog } from './PageTurnerDialog';
 import { PageTurnerHud } from './PageTurnerHud';
 import { PedalSettingsDialog } from './PedalSettingsDialog';
@@ -514,6 +515,8 @@ const NO_MARKING_OVERLAY = {
   spanHandles: null,
   spanGuides: NO_SPAN_GUIDES,
 };
+
+const HORIZONTAL_TOOLBAR_FULLSCREEN_SX = { pr: 6.5 } as const;
 
 export function ScoreCanvas({
   score,
@@ -1083,6 +1086,24 @@ export function ScoreCanvas({
   );
 
   const [isScoreInfoDialogOpen, setIsScoreInfoDialogOpen] = useState(false);
+
+  useEffect(() => {
+    const openScoreInfo = () => {
+      if (isEditMode) setIsScoreInfoDialogOpen(true);
+    };
+
+    const handleOpenScoreInfoMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'REQUEST_OPEN_SCORE_INFO') {
+        openScoreInfo();
+      }
+    };
+    window.addEventListener('message', handleOpenScoreInfoMessage);
+    window.addEventListener('request-score-info', openScoreInfo);
+    return () => {
+      window.removeEventListener('message', handleOpenScoreInfoMessage);
+      window.removeEventListener('request-score-info', openScoreInfo);
+    };
+  }, [isEditMode]);
   const [currentPage, setCurrentPage] = useState(0);
   const lastSelectionRef = useRef<NoteSelection[]>([]);
   const [hoveredMeasure, setHoveredMeasure] = useState<{
@@ -1324,6 +1345,7 @@ export function ScoreCanvas({
     bend: null,
     vibrato: null,
     isInsertMode: false,
+    isRepitchMode: false,
   });
 
   // handleFretChange and handleStringChange are now in useScoreActions
@@ -2279,7 +2301,7 @@ export function ScoreCanvas({
   // down this file, driven by the active shortcut profile. Registering a second
   // window listener here is what used to make Cmd+Z undo twice and let note
   // entry silently overwrite an accidental applied by the same key press.
-  const { advancedPalette } = useWorkspace();
+  const { advancedPalette, showNoteInputStrip } = useWorkspace();
 
   const previousLayoutRef = useRef<ScoreLayout | null>(null);
   /** Which glyph metrics `previousLayoutRef` was measured under. */
@@ -3298,7 +3320,8 @@ export function ScoreCanvas({
   // Kept in a ref, not state: the delayed repaint calls the painter itself rather than costing
   // a whole render of the editor.
   const paintZoomRef = useRef(zoomLevel);
-  const paintPagesRef = useRef<() => void>(() => undefined);
+  const paintPagesRef = useRef<(includeOffscreen?: boolean) => void>(() => undefined);
+  const deferredPaintRafRef = useRef<number | null>(null);
   useEffect(() => {
     if (paintZoomRef.current === zoomLevel) return;
 
@@ -3338,16 +3361,44 @@ export function ScoreCanvas({
 
   // The painter, rebuilt each render so it reads the current score and settings. Run before the
   // browser shows the frame, so a page that has just come into view is never seen blank.
-  paintPagesRef.current = () => {
+  paintPagesRef.current = (includeOffscreen = false) => {
+    if (deferredPaintRafRef.current !== null && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(deferredPaintRafRef.current);
+      deferredPaintRafRef.current = null;
+    }
+
     const paintStart = perfStart();
     const paintZoom = paintZoomRef.current;
     const scroller = scrollContainerRef.current;
     const viewRect = scroller?.getBoundingClientRect() ?? null;
+    const canCullOffscreen =
+      !includeOffscreen && viewRect !== null && viewRect.width > 0 && viewRect.height > 0;
     // Render all canvases that have a data-page-index attribute
     const canvases = document.querySelectorAll<HTMLCanvasElement>('canvas[data-page-index]');
     let didRepaintAny = false;
     let paintedTiles = 0;
+    let skippedOffscreen = false;
     const repaintedPages = new Set<number>();
+
+    const activeTheme = theme || 'light';
+    const activeMarking = isEditMode ? selectedMarking : null;
+    const hideEmptyMeasureRests =
+      isEditMode &&
+      !isEngraveMode &&
+      !isAnyPlaybackActive &&
+      ((penSeen && penInputMode === 'write') || fingerDraws);
+    const scoreMetaKey = [
+      viewScore.title || '',
+      viewScore.subtitle || '',
+      viewScore.composer || '',
+      viewScore.arranger || '',
+      viewScore.lyricist || '',
+      viewScore.dedication || '',
+      viewScore.date || '',
+      viewScore.copyright || '',
+      viewScore.hasCoverPage ? '1' : '0',
+    ].join('\0');
+    const staffGroupsKey = JSON.stringify(viewScore.staffGroups ?? []);
 
     canvases.forEach((canvas) => {
       const pageIndex = parseInt(canvas.getAttribute('data-page-index') || '0', 10);
@@ -3355,6 +3406,22 @@ export function ScoreCanvas({
       const tileIndex = parseInt(canvas.getAttribute('data-tile-index') || '0', 10);
       const tileX = parseFloat(canvas.getAttribute('data-tile-x') || '0') || 0;
       const tileY = parseFloat(canvas.getAttribute('data-tile-y') || '0') || 0;
+
+      if (canCullOffscreen && viewRect) {
+        const rect = canvas.getBoundingClientRect();
+
+        if (
+          rect.width > 0 &&
+          rect.height > 0 &&
+          (rect.bottom < viewRect.top - 100 ||
+            rect.top > viewRect.bottom + 100 ||
+            rect.right < viewRect.left - 100 ||
+            rect.left > viewRect.right + 100)
+        ) {
+          skippedOffscreen = true;
+          return;
+        }
+      }
 
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
@@ -3392,32 +3459,103 @@ export function ScoreCanvas({
       const targetWidth = Math.round(tileW * dpr);
       const targetHeight = Math.round(tileH * dpr);
 
-      const activeTheme = theme || 'light';
-      const activeMarking = isEditMode ? selectedMarking : null;
-      const hideEmptyMeasureRests =
-        isEditMode &&
-        !isEngraveMode &&
-        !isAnyPlaybackActive &&
-        ((penSeen && penInputMode === 'write') || fingerDraws);
-      const isCoverPage = page.isCoverPage || (viewScore.hasCoverPage && pageIndex === 0);
+      const isCoverPage = Boolean(
+        page.isCoverPage ||
+          (viewMode !== ViewMode.Strip && viewScore.hasCoverPage && pageIndex === 0),
+      );
       const rendersScoreMeta =
         isCoverPage || page.titleY !== undefined || page.copyrightY !== undefined;
-      const scoreMetaKey = [
-        viewScore.title || '',
-        viewScore.subtitle || '',
-        viewScore.composer || '',
-        viewScore.arranger || '',
-        viewScore.lyricist || '',
-        viewScore.dedication || '',
-        viewScore.date || '',
-        viewScore.copyright || '',
-        viewScore.hasCoverPage ? '1' : '0',
-      ].join('\0');
       const movementHeaderKey = page.movementHeader
         ? `${page.movementHeader.number}\0${page.movementHeader.title || ''}\0${page.movementHeaderY ?? 0}`
         : '';
 
-      const staffGroupsKey = JSON.stringify(viewScore.staffGroups ?? []);
+      const isMultiTile = (tilesByPage[pageIndex]?.length ?? 1) > 1;
+      const systemsMatchTile = (() => {
+        if (!prevPaint || prevPaint.systemLayouts.length !== page.systemLayouts.length) {
+          return false;
+        }
+
+        const pad = tileStaffClipPad(layoutConfig.staffLineSpacing);
+        const clipTop = tileY - pad;
+        const clipBottom = tileY + tileH + pad;
+
+        for (let idx = 0; idx < page.systemLayouts.length; idx++) {
+          const prevSys = prevPaint.systemLayouts[idx];
+          const nextSys = page.systemLayouts[idx];
+          if (prevSys === nextSys) continue;
+          if (!isMultiTile) return false;
+          if (
+            prevSys.y !== nextSys.y ||
+            prevSys.height !== nextSys.height ||
+            prevSys.staffLayouts.length !== nextSys.staffLayouts.length
+          ) {
+            return false;
+          }
+
+          // Check barline columns on staff 0: a measure-width shift moves system-wide barlines
+          // across every tile.
+          const prevFirst = prevSys.staffLayouts[0];
+          const nextFirst = nextSys.staffLayouts[0];
+
+          if (prevFirst && nextFirst) {
+            if (prevFirst.measureLayouts.length !== nextFirst.measureLayouts.length) return false;
+            for (let m = 0; m < nextFirst.measureLayouts.length; m++) {
+              if (
+                prevFirst.measureLayouts[m].x !== nextFirst.measureLayouts[m].x ||
+                prevFirst.measureLayouts[m].width !== nextFirst.measureLayouts[m].width
+              ) {
+                return false;
+              }
+            }
+          }
+
+          // Identify parts overlapping this tile's vertical band (matching ScoreRenderer culling).
+          const overlappingParts = new Set<number>();
+
+          for (let s = 0; s < nextSys.staffLayouts.length; s++) {
+            const sl = nextSys.staffLayouts[s];
+            const prevSl = prevSys.staffLayouts[s];
+
+            if (
+              (sl.y + sl.height >= clipTop && sl.y <= clipBottom) ||
+              (prevSl.y + prevSl.height >= clipTop && prevSl.y <= clipBottom)
+            ) {
+              overlappingParts.add(sl.partIndex);
+            }
+          }
+          for (let s = 0; s < nextSys.staffLayouts.length; s++) {
+            const nextSl = nextSys.staffLayouts[s];
+            const prevSl = prevSys.staffLayouts[s];
+            if (!overlappingParts.has(nextSl.partIndex) && !(tileY === 0 && s === 0)) continue;
+            if (
+              prevSl.partIndex !== nextSl.partIndex ||
+              prevSl.y !== nextSl.y ||
+              prevSl.x !== nextSl.x ||
+              prevSl.height !== nextSl.height ||
+              prevSl.staffLineSpacing !== nextSl.staffLineSpacing ||
+              prevSl.preMeasureLayout.width !== nextSl.preMeasureLayout.width ||
+              prevSl.measureLayouts.length !== nextSl.measureLayouts.length
+            ) {
+              return false;
+            }
+            for (let m = 0; m < nextSl.measureLayouts.length; m++) {
+              const prevMl = prevSl.measureLayouts[m];
+              const nextMl = nextSl.measureLayouts[m];
+
+              if (
+                prevMl.measure !== nextMl.measure ||
+                prevMl.x !== nextMl.x ||
+                prevMl.width !== nextMl.width ||
+                prevMl.metadata !== nextMl.metadata
+              ) {
+                return false;
+              }
+            }
+          }
+        }
+        return true;
+      })();
+
       const isCanvasUpToDate =
         prevPaint &&
         prevPaint.staffGroupsKey === staffGroupsKey &&
@@ -3439,8 +3577,7 @@ export function ScoreCanvas({
         prevPaint.movementHeaderKey === movementHeaderKey &&
         prevPaint.drumKey === page.drumKey &&
         prevPaint.annotations === annotations &&
-        prevPaint.systemLayouts.length === page.systemLayouts.length &&
-        prevPaint.systemLayouts.every((sys, idx) => sys === page.systemLayouts[idx]);
+        systemsMatchTile;
 
       if (isCanvasUpToDate) {
         return;
@@ -3458,6 +3595,8 @@ export function ScoreCanvas({
       // Create renderer at native resolution
       const renderer = new ScoreRenderer(ctx, {
         ...layoutConfig,
+        stripMode: viewMode === ViewMode.Strip,
+        pageless: viewMode === ViewMode.Strip || viewMode === ViewMode.Scroll,
         theme: activeTheme,
         showLayoutBreaks: isEditMode,
         hideEmptyMeasureRests,
@@ -3506,13 +3645,16 @@ export function ScoreCanvas({
 
     // Whether any page's clickable mark boxes came out different from before.
     let markingBoxesChanged = false;
-    const boxesKey = (boxes: readonly MarkingBox[] | undefined) =>
-      (boxes ?? [])
+
+    const boxesKey = (boxes: readonly MarkingBox[] | undefined) => {
+      if (!boxes || boxes.length === 0) return '';
+      return boxes
         .map(
           (b) =>
             `${b.kind}:${b.partIndex}:${b.staffIndex}:${b.measureIndex}:${b.voiceIndex}:${b.noteIndex}:${b.detail ?? ''}:${Math.round(b.left)}:${Math.round(b.top)}:${Math.round(b.right)}:${Math.round(b.bottom)}`,
         )
         .join('|');
+    };
 
     if (repaintedPages.size > 0) {
       repaintedPages.forEach((pIdx) => {
@@ -3552,6 +3694,16 @@ export function ScoreCanvas({
     if (didRepaintAny && markingBoxesChanged) {
       setMarkingBoxesVersion((v) => v + 1);
     }
+    if (
+      skippedOffscreen &&
+      !includeOffscreen &&
+      typeof window.requestAnimationFrame === 'function'
+    ) {
+      deferredPaintRafRef.current = window.requestAnimationFrame(() => {
+        deferredPaintRafRef.current = null;
+        paintPagesRef.current(true);
+      });
+    }
   };
   // Strips that scroll near the view are sharpened once the scrolling stops.
   useEffect(() => {
@@ -3566,6 +3718,13 @@ export function ScoreCanvas({
     return () => {
       window.clearTimeout(timer);
       scrollContainerEl.removeEventListener('scroll', onScroll);
+      if (
+        deferredPaintRafRef.current !== null &&
+        typeof window.cancelAnimationFrame === 'function'
+      ) {
+        window.cancelAnimationFrame(deferredPaintRafRef.current);
+        deferredPaintRafRef.current = null;
+      }
     };
   }, [scrollContainerEl]);
 
@@ -5941,8 +6100,103 @@ export function ScoreCanvas({
     return { byNumber, byIndex };
   }, [layout]);
 
-  const handleGoToBar = (barNumber: number) => {
-    const from = selection[0] ?? { partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 0 };
+  const navigableStaves = useMemo(() => {
+    const list: { partIndex: number; staffIndex: number; label: string; shortLabel: string }[] = [];
+    score.parts.forEach((part, partIndex) => {
+      const visibleStaves = part.staves
+        .map((staff, staffIndex) => ({ staff, staffIndex }))
+        .filter(({ staff }) => !staff.isMirror);
+      visibleStaves.forEach(({ staff, staffIndex }, idx) => {
+        const clefLabel =
+          staff.clef === Clef.Bass
+            ? t.clefBass
+            : staff.clef === Clef.Treble
+              ? t.clefTreble
+              : `${t.goToBarStaffLabel} ${idx + 1}`;
+        const label =
+          visibleStaves.length > 1
+            ? `${part.name} — ${clefLabel}`
+            : part.name || `${t.goToBarStaffLabel} ${partIndex + 1}`;
+        const shortLabel = visibleStaves.length > 1 ? clefLabel : part.name || `${partIndex + 1}`;
+        list.push({ partIndex, staffIndex, label, shortLabel });
+      });
+    });
+    return list;
+  }, [score.parts, t.clefBass, t.clefTreble, t.goToBarStaffLabel]);
+
+  const activeStaffOption = useMemo(() => {
+    const cur = selection[0];
+    if (!cur) return navigableStaves[0];
+    return (
+      navigableStaves.find(
+        (st) => st.partIndex === cur.partIndex && st.staffIndex === cur.staffIndex,
+      ) ?? navigableStaves[0]
+    );
+  }, [navigableStaves, selection]);
+
+  const handleSwitchStaff = useCallback(
+    (direction: -1 | 1 = 1, wrap = true) => {
+      if (navigableStaves.length < 2) return;
+      const from = selection[0] ?? {
+        partIndex: navigableStaves[0].partIndex,
+        staffIndex: navigableStaves[0].staffIndex,
+        measureIndex: currentVisibleMeasure,
+        noteIndex: 0,
+        voiceIndex: 0,
+      };
+      const curIdx = navigableStaves.findIndex(
+        (st) => st.partIndex === from.partIndex && st.staffIndex === from.staffIndex,
+      );
+      const safeCur = curIdx >= 0 ? curIdx : 0;
+      const nextIdx = wrap
+        ? (safeCur + direction + navigableStaves.length) % navigableStaves.length
+        : Math.max(0, Math.min(navigableStaves.length - 1, safeCur + direction));
+      if (nextIdx === safeCur) return;
+
+      const target = navigableStaves[nextIdx];
+      const fromMeasure =
+        score.parts[from.partIndex]?.staves[from.staffIndex]?.measures[from.measureIndex];
+      const onset = fromMeasure
+        ? fromMeasure.getNoteOffset(from.voiceIndex ?? 0, from.noteIndex)
+        : 0;
+      const targetMeasure =
+        score.parts[target.partIndex]?.staves[target.staffIndex]?.measures[from.measureIndex];
+      const targetVoice = targetMeasure?.getVoice(0) ?? [];
+      let bestNoteIdx = 0;
+      let bestDiff = Infinity;
+      let acc = 0;
+
+      for (let i = 0; i < targetVoice.length; i++) {
+        const diff = Math.abs(acc - onset);
+
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestNoteIdx = i;
+        }
+        acc += targetVoice[i].getDurationValue();
+      }
+      moveCursorTo(
+        {
+          partIndex: target.partIndex,
+          staffIndex: target.staffIndex,
+          measureIndex: from.measureIndex,
+          noteIndex: bestNoteIdx,
+          voiceIndex: 0,
+        },
+        from.measureIndex,
+      );
+    },
+    [navigableStaves, selection, currentVisibleMeasure, score.parts, moveCursorTo],
+  );
+
+  const handleGoToBar = (
+    barNumber: number,
+    targetStaff?: { partIndex: number; staffIndex: number },
+  ) => {
+    const base = selection[0] ?? { partIndex: 0, staffIndex: 0, measureIndex: 0, noteIndex: 0 };
+    const from = targetStaff
+      ? { ...base, partIndex: targetStaff.partIndex, staffIndex: targetStaff.staffIndex }
+      : base;
     const index = printedBarIndex.byNumber.get(barNumber);
     moveCursorTo(
       index !== undefined ? barStart(score, from, index) : goToBar(score, from, barNumber),
@@ -7248,8 +7502,50 @@ export function ScoreCanvas({
     changedMeasures: isAnnotationMode ? changedMeasures : null,
   });
 
+  const [quickActionsPinned, setQuickActionsPinned] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('scorelabs_quick_actions_pinned') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [quickActionsHidden, setQuickActionsHidden] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('scorelabs_quick_actions_hidden') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleQuickActionsPinned = useCallback(() => {
+    setQuickActionsPinned((prev) => {
+      const next = !prev;
+
+      try {
+        window.localStorage.setItem('scorelabs_quick_actions_pinned', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors in private mode.
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleQuickActionsHidden = useCallback(() => {
+    setQuickActionsHidden((prev) => {
+      const next = !prev;
+
+      try {
+        window.localStorage.setItem('scorelabs_quick_actions_hidden', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors in private mode.
+      }
+      return next;
+    });
+  }, []);
+
   const showQuickActions =
     isEditingPanelVisible &&
+    !quickActionsHidden &&
     !!quickActionContext &&
     !!quickActionAnchor &&
     !isAnyPlaybackActive &&
@@ -7540,32 +7836,13 @@ export function ScoreCanvas({
     onResetZoom,
   };
 
-  /** Renders the panel on the page that owns the anchor, or nothing elsewhere. */
-  const renderQuickActions = (pageIndex: number): React.JSX.Element | null => {
-    // Reviewing a submission, the panel offers the review's actions instead of editing ones.
-    if (review.panelProps && !isAnyPlaybackActive) {
-      if (review.panelProps.anchor.pageIndex !== pageIndex) return null;
-      return (
-        <QuickActionsPanel
-          context={review.panelProps.context}
-          anchor={review.panelProps.anchor}
-          pageWidth={layout?.pages[pageIndex]?.width ?? 0}
-          zoomLevel={zoomLevel}
-          actions={review.panelProps.actions}
-          colorChoices={review.panelProps.colorChoices}
-          reviewState={review.panelProps.reviewState}
-          title={review.panelProps.title}
-        />
-      );
-    }
+  const renderEditingQuickActionsPanel = (pageWidth: number, pinned: boolean) => {
     if (!showQuickActions || !quickActionContext || !quickActionAnchor) return null;
-    if (quickActionAnchor.pageIndex !== pageIndex) return null;
-
     return (
       <QuickActionsPanel
         context={quickActionContext}
         anchor={quickActionAnchor}
-        pageWidth={layout?.pages[pageIndex]?.width ?? 0}
+        pageWidth={pageWidth}
         zoomLevel={zoomLevel}
         isTouchMode={hasTouch || penSeen}
         hasClipboard={hasClipboardContent}
@@ -7597,8 +7874,42 @@ export function ScoreCanvas({
               }
             : undefined
         }
+        isPinned={pinned}
+        onTogglePin={handleToggleQuickActionsPinned}
+        onHide={handleToggleQuickActionsHidden}
       />
     );
+  };
+
+  /** Renders the panel on the page that owns the anchor, or nothing elsewhere. */
+  const renderQuickActions = (pageIndex: number): React.JSX.Element | null => {
+    // Reviewing a submission, the panel offers the review's actions instead of editing ones.
+    if (review.panelProps && !isAnyPlaybackActive) {
+      if (review.panelProps.anchor.pageIndex !== pageIndex) return null;
+      return (
+        <QuickActionsPanel
+          context={review.panelProps.context}
+          anchor={review.panelProps.anchor}
+          pageWidth={layout?.pages[pageIndex]?.width ?? 0}
+          zoomLevel={zoomLevel}
+          actions={review.panelProps.actions}
+          colorChoices={review.panelProps.colorChoices}
+          reviewState={review.panelProps.reviewState}
+          title={review.panelProps.title}
+        />
+      );
+    }
+    if (quickActionsPinned) return null;
+    if (!showQuickActions || !quickActionContext || !quickActionAnchor) return null;
+    if (quickActionAnchor.pageIndex !== pageIndex) return null;
+
+    return renderEditingQuickActionsPanel(layout?.pages[pageIndex]?.width ?? 0, false);
+  };
+
+  /** Renders the docked Quick Actions bar above the score when pinned. */
+  const renderPinnedQuickActions = (): React.JSX.Element | null => {
+    if (!quickActionsPinned || review.panelProps) return null;
+    return renderEditingQuickActionsPanel(layout?.pages[0]?.width ?? 0, true);
   };
 
   const handleConductorUpdate = useCallback(
@@ -7874,7 +8185,19 @@ export function ScoreCanvas({
         WebkitTapHighlightColor: 'transparent',
       }}
     >
-      {/* ── Top bar playback control (only in vertical palette mode) ──────────────── */}
+      {/* ── Pinned MuseScore-style Note Input Strip (desktop edit mode) ───────────── */}
+      {!testMode &&
+        !hideToolbar &&
+        orientation === 'vertical' &&
+        isEditMode &&
+        score?.layoutConfig?.scoreType !== 'kids' &&
+        showNoteInputStrip && (
+          <NoteInputStrip
+            toolbarProps={stableToolbarProps as never}
+            isPremium={hasPremiumAccess}
+            onPremiumAction={(action, feature) => requirePremium(feature, action)}
+          />
+        )}
 
       <Box
         sx={{
@@ -7924,7 +8247,13 @@ export function ScoreCanvas({
               onEnterDrum={handleEnterDrumFromPalette}
               drumKeyOn={!!score.layoutConfig?.drumKey}
               onToggleDrumKey={handleToggleDrumKey}
-              sx={orientation === 'horizontal' && roomForFullScreen ? { pr: 6.5 } : undefined}
+              quickActionsHidden={quickActionsHidden}
+              onToggleQuickActionsHidden={handleToggleQuickActionsHidden}
+              sx={
+                orientation === 'horizontal' && roomForFullScreen
+                  ? HORIZONTAL_TOOLBAR_FULLSCREEN_SX
+                  : undefined
+              }
             />
           </Box>
         )}
@@ -8277,6 +8606,12 @@ export function ScoreCanvas({
                       chordMode={keyboardChordMode}
                       onChordModeChange={setKeyboardChordMode}
                       onStepSelection={handleKeyboardStepSelection}
+                      activeStaffLabel={
+                        navigableStaves.length > 1 ? activeStaffOption?.shortLabel : undefined
+                      }
+                      onSwitchStaff={
+                        navigableStaves.length > 1 ? () => handleSwitchStaff(1, true) : undefined
+                      }
                       onUndo={onUndo}
                       canUndo={canUndo ?? Boolean(onUndo)}
                     />
@@ -8445,6 +8780,7 @@ export function ScoreCanvas({
                     </Button>
                   </Box>
                 )}
+                {renderPinnedQuickActions()}
                 <Box
                   ref={attachScrollContainer}
                   sx={{
@@ -9157,7 +9493,13 @@ export function ScoreCanvas({
                           .withDate(date)
                           .withCopyright(copyright)
                           .withGenre(genre as Genre);
-                        if (title !== score.title) onUpdateTitle?.(title);
+
+                        if (title !== score.title) {
+                          onUpdateTitle?.(title);
+                          if (window.parent !== window) {
+                            window.parent.postMessage({ type: 'SCORE_TITLE_CHANGED', title }, '*');
+                          }
+                        }
                         if (composer !== score.composer) onUpdateComposer?.(composer);
                         onUpdateScore?.(newScore);
                         setIsScoreInfoDialogOpen(false);
@@ -9242,6 +9584,22 @@ export function ScoreCanvas({
                             ]?.tempo?.text ?? score.tempoText)
                           : (score.measureMetadata[tempoDialogTarget as number]?.tempo?.text ?? '')
                       }
+                      currentHideMetronome={
+                        tempoDialogTarget === 'global'
+                          ? Boolean(
+                              score.measureMetadata[
+                                score.getMovementAt(
+                                  selection.length > 0
+                                    ? selection[0].measureIndex
+                                    : currentVisibleMeasure,
+                                )?.startMeasureIndex ?? 0
+                              ]?.tempo?.hideMetronome,
+                            )
+                          : Boolean(
+                              score.measureMetadata[tempoDialogTarget as number]?.tempo
+                                ?.hideMetronome,
+                            )
+                      }
                       showGradual={tempoDialogTarget !== 'global'}
                       currentGradual={
                         tempoDialogTarget === 'global'
@@ -9260,7 +9618,15 @@ export function ScoreCanvas({
                           : score.measureMetadata[tempoDialogTarget as number]?.tempo
                               ?.metricModulation
                       }
-                      onSave={(bpm, dur, dotted, gradual, text, metricModulation) => {
+                      onSave={(
+                        bpm,
+                        dur,
+                        dotted,
+                        gradual,
+                        text,
+                        metricModulation,
+                        hideMetronome,
+                      ) => {
                         if (onUpdateScore) {
                           if (tempoDialogTarget === 'global') {
                             const activeMeasure =
@@ -9277,6 +9643,7 @@ export function ScoreCanvas({
                                 dotCount: dotted ? 1 : 0,
                                 gradual,
                                 text: text || undefined,
+                                hideMetronome: hideMetronome || undefined,
                                 metricModulation,
                               };
                               const newScore = score.withMeasureMetadata(
@@ -9290,7 +9657,7 @@ export function ScoreCanvas({
                               let newScore = score.withTempo(bpm, dur, dotted ? 1 : 0, text ?? '');
                               const opening = score.measureMetadata[0]?.tempo;
 
-                              if (opening || metricModulation) {
+                              if (opening || metricModulation || hideMetronome) {
                                 newScore = newScore.withMeasureMetadata(0, {
                                   tempo: {
                                     ...opening,
@@ -9298,6 +9665,7 @@ export function ScoreCanvas({
                                     duration: dur,
                                     dotCount: dotted ? 1 : 0,
                                     text: text || undefined,
+                                    hideMetronome: hideMetronome || undefined,
                                     metricModulation,
                                   },
                                 });
@@ -9312,6 +9680,7 @@ export function ScoreCanvas({
                               dotCount: dotted ? 1 : 0,
                               gradual,
                               text: text || undefined,
+                              hideMetronome: hideMetronome || undefined,
                               metricModulation,
                             };
                             const newScore = score.withMeasureMetadata(
@@ -9354,6 +9723,14 @@ export function ScoreCanvas({
                     currentTimeSignature={currentTimeSignature}
                     showPickupToggle={selection.length === 0 || selection[0].measureIndex === 0}
                     currentIsPickup={score.measureMetadata[0]?.isPickup || false}
+                    currentPickupDurationQuarters={
+                      score.measureMetadata[0]?.isPickup
+                        ? score.parts[0]?.staves[0]?.measures[0]?.getTotalDuration(
+                            0,
+                            score.getTimeSignatureAt(0),
+                          )
+                        : undefined
+                    }
                     // Polymeter needs a part to give the meter to, and a second part for it
                     // to differ from.
                     partName={
@@ -9365,7 +9742,7 @@ export function ScoreCanvas({
                     scoreTimeSignature={score.getTimeSignatureAt(
                       selection.length > 0 ? selection[0].measureIndex : currentVisibleMeasure,
                     )}
-                    onSave={(timeSig, isPickup, partOnly) => {
+                    onSave={(timeSig, isPickup, partOnly, pickupDurationQuarters) => {
                       if (onUpdateScore) {
                         const activeMeasure =
                           selection.length > 0 ? selection[0].measureIndex : currentVisibleMeasure;
@@ -9399,7 +9776,11 @@ export function ScoreCanvas({
                           (selection.length === 0 || measureIndex === 0) &&
                           typeof isPickup === 'boolean'
                         ) {
-                          newScore = newScore.withMeasureMetadata(measureIndex, { isPickup });
+                          newScore = newScore.withPickupMeasure(
+                            measureIndex,
+                            isPickup,
+                            pickupDurationQuarters,
+                          );
                         }
 
                         onUpdateScore(newScore);
@@ -9529,6 +9910,12 @@ export function ScoreCanvas({
                         chordMode={keyboardChordMode}
                         onChordModeChange={setKeyboardChordMode}
                         onStepSelection={handleKeyboardStepSelection}
+                        activeStaffLabel={
+                          navigableStaves.length > 1 ? activeStaffOption?.shortLabel : undefined
+                        }
+                        onSwitchStaff={
+                          navigableStaves.length > 1 ? () => handleSwitchStaff(1, true) : undefined
+                        }
                         onUndo={onUndo}
                         canUndo={canUndo ?? Boolean(onUndo)}
                       />
@@ -9787,6 +10174,12 @@ export function ScoreCanvas({
               currentBar={
                 printedBarIndex.byIndex.get(selection[0]?.measureIndex ?? currentVisibleMeasure) ??
                 1
+              }
+              staves={navigableStaves}
+              currentStaffKey={
+                activeStaffOption
+                  ? `${activeStaffOption.partIndex}:${activeStaffOption.staffIndex}`
+                  : undefined
               }
             />
             {quickEntryMode !== null && (

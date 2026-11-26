@@ -56,6 +56,7 @@ import {
   Cable as MidiIcon,
   SlidersHorizontal as MixerIcon,
   PenTool,
+  Zap as QuickActionsIcon,
   Spline,
 } from 'lucide-react';
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
@@ -65,7 +66,9 @@ import { SCORE_VIEW_ID } from '../../layouts/ViewLayout';
 import { Duration as NoteDuration, NoteheadShape, ReverbLevel, ViewMode } from '../../models/types';
 import premiumFeatures from '../config/premium_features.json';
 import { useTranslation } from '../contexts/LanguageContext';
+import { useShortcuts } from '../contexts/ShortcutsContext';
 import { useWorkspace } from '../contexts/WorkspaceContext';
+import { trackViewerEvent } from '../services/analytics';
 import { trackDownload } from '../services/downloadTracking';
 import { fillTemplate } from '../utils/kidsBlockText';
 import { formatPartLabels } from '../utils/partLabels';
@@ -677,6 +680,8 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
     onToggleExpressive,
     showKeyboard,
     onToggleKeyboard,
+    quickActionsHidden = false,
+    onToggleQuickActionsHidden,
     isFingerDraw,
     onToggleFingerDraw,
     onTranspose,
@@ -759,13 +764,34 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
   const isMac =
     typeof window !== 'undefined' && navigator.platform.toUpperCase().indexOf('MAC') >= 0;
   const { t, language } = useTranslation();
-  const { advancedPalette: contextAdvancedPalette, toggleAdvancedPalette } = useWorkspace();
+  const { activeProfile } = useShortcuts();
+  const {
+    advancedPalette: contextAdvancedPalette,
+    toggleAdvancedPalette,
+    hiddenPaletteButtons,
+    toggleHiddenPaletteButton,
+    resetHiddenPaletteButtons,
+    pinnedPaletteButtons,
+    togglePinnedPaletteButton,
+    showNoteInputStrip,
+    toggleNoteInputStrip,
+  } = useWorkspace();
   const advancedPalette = contextAdvancedPalette && !hideToolbars;
   const isKidsMode = props.isKidsMode ?? props.score?.layoutConfig?.scoreType === 'kids';
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [isCustomizingPalette, setIsCustomizingPalette] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchItems = usePaletteSearchItems(props, !!searchQuery);
+
+  const toggleCustomizePalette = () => {
+    setIsCustomizingPalette((prev) => {
+      const next = !prev;
+      if (next) setSearchQuery('');
+      trackViewerEvent('palette_customize_toggle', { enabled: next, palette_tab: activeTab });
+      return next;
+    });
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1657,63 +1683,67 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
         <MenuSectionLabel text={t.instruments || 'Instruments'} />
 
         {/* One row per part: the name selects that part alone, the tick toggles it */}
-        {props.score?.parts?.map((part, idx) => {
-          const setting = instrumentSettings?.find((s) => s.partIndex === idx);
-          const isVisible = setting ? setting.visible : true;
-          const totalVisible =
-            instrumentSettings?.filter((s) => s.visible).length ?? props.score?.parts?.length ?? 1;
-          const isLastVisible = isVisible && totalVisible <= 1;
-          const isActive = activeViewId === part.id;
+        {Boolean(partsAnchorEl) &&
+          (() => {
+            const parts = props.score?.parts ?? [];
+            const partLabels = formatPartLabels(parts, t.part || 'Part');
+            const totalVisible =
+              instrumentSettings?.filter((s) => s.visible).length ?? parts.length ?? 1;
 
-          return (
-            <MenuItem
-              key={part.id ?? idx}
-              onClick={() => {
-                selectView(part.id);
-                setPartsAnchorEl(null);
-              }}
-              sx={{
-                py: 0.9,
-                px: 1.5,
-                gap: 1.5,
-                borderRadius: '6px',
-                color: 'text.primary',
-                '&:hover': { bgcolor: 'rgba(0,0,0,0.04)' },
-              }}
-            >
-              <Box
-                component="span"
-                onClick={(e) => {
-                  // The tick is the old multi-select: it adds or removes this part from
-                  // whatever is on screen, rather than jumping to its own view.
-                  e.stopPropagation();
-                  if (!isLastVisible) onTogglePartVisibility?.(idx);
-                }}
-                sx={{
-                  width: 18,
-                  height: 18,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderRadius: '4px',
-                  color: isVisible ? 'primary.main' : 'transparent',
-                  cursor: isLastVisible ? 'not-allowed' : 'pointer',
-                  '&:hover': { bgcolor: isLastVisible ? 'transparent' : 'rgba(0,0,0,0.06)' },
-                }}
-              >
-                <HeroIcon icon={Check} sx={{ fontSize: 16 }} />
-              </Box>
-              <Typography variant="body2" fontWeight={isActive ? 700 : 400} sx={{ flex: 1 }}>
-                {formatPartLabels(props.score?.parts || [], t.part || 'Part')[idx] ||
-                  part.name ||
-                  `${t.part || 'Part'} ${idx + 1}`}
-              </Typography>
-              {isActive && (
-                <ViewSizeChip label={formatNoteSize(props.layoutConfig?.staffLineSpacing)} />
-              )}
-            </MenuItem>
-          );
-        })}
+            return parts.map((part, idx) => {
+              const setting = instrumentSettings?.find((s) => s.partIndex === idx);
+              const isVisible = setting ? setting.visible : true;
+              const isLastVisible = isVisible && totalVisible <= 1;
+              const isActive = activeViewId === part.id;
+
+              return (
+                <MenuItem
+                  key={part.id ?? idx}
+                  onClick={() => {
+                    selectView(part.id);
+                    setPartsAnchorEl(null);
+                  }}
+                  sx={{
+                    py: 0.9,
+                    px: 1.5,
+                    gap: 1.5,
+                    borderRadius: '6px',
+                    color: 'text.primary',
+                    '&:hover': { bgcolor: 'rgba(0,0,0,0.04)' },
+                  }}
+                >
+                  <Box
+                    component="span"
+                    onClick={(e) => {
+                      // The tick is the old multi-select: it adds or removes this part from
+                      // whatever is on screen, rather than jumping to its own view.
+                      e.stopPropagation();
+                      if (!isLastVisible) onTogglePartVisibility?.(idx);
+                    }}
+                    sx={{
+                      width: 18,
+                      height: 18,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderRadius: '4px',
+                      color: isVisible ? 'primary.main' : 'transparent',
+                      cursor: isLastVisible ? 'not-allowed' : 'pointer',
+                      '&:hover': { bgcolor: isLastVisible ? 'transparent' : 'rgba(0,0,0,0.06)' },
+                    }}
+                  >
+                    <HeroIcon icon={Check} sx={{ fontSize: 16 }} />
+                  </Box>
+                  <Typography variant="body2" fontWeight={isActive ? 700 : 400} sx={{ flex: 1 }}>
+                    {partLabels[idx] || part.name || `${t.part || 'Part'} ${idx + 1}`}
+                  </Typography>
+                  {isActive && (
+                    <ViewSizeChip label={formatNoteSize(props.layoutConfig?.staffLineSpacing)} />
+                  )}
+                </MenuItem>
+              );
+            });
+          })()}
 
         {isEditMode && [
           <Divider key="add-instrument-divider" sx={{ my: 0.5 }} />,
@@ -2457,7 +2487,11 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                 }}
               >
                 {isEditMode && (
-                  <Tooltip title={showKeyboard ? t.hideKeyboard : t.showKeyboard} placement="right">
+                  <Tooltip
+                    title={showKeyboard ? t.hideKeyboard : t.showKeyboard}
+                    placement="right"
+                    disableInteractive
+                  >
                     <IconButton
                       size="small"
                       onClick={onToggleKeyboard}
@@ -2469,6 +2503,28 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                       }}
                     >
                       <LucideIcon icon={KeyboardIcon} sx={{ fontSize: 16 }} />
+                    </IconButton>
+                  </Tooltip>
+                )}
+                {isEditMode && onToggleQuickActionsHidden && (
+                  <Tooltip
+                    title={quickActionsHidden ? t.quickActionsShow : t.quickActionsHide}
+                    placement="right"
+                    disableInteractive
+                  >
+                    <IconButton
+                      size="small"
+                      onClick={onToggleQuickActionsHidden}
+                      aria-label={quickActionsHidden ? t.quickActionsShow : t.quickActionsHide}
+                      aria-pressed={!quickActionsHidden}
+                      data-analytics-label="toggle_quick_actions"
+                      sx={{
+                        width: 30,
+                        height: 30,
+                        color: !quickActionsHidden ? 'primary.main' : 'text.secondary',
+                      }}
+                    >
+                      <LucideIcon icon={QuickActionsIcon} sx={{ fontSize: 16 }} />
                     </IconButton>
                   </Tooltip>
                 )}
@@ -2733,7 +2789,10 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                 <TextField
                   inputRef={searchInputRef}
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    if (e.target.value) setIsCustomizingPalette(false);
+                  }}
                   placeholder={t.searchMenusPlaceholder}
                   variant="outlined"
                   size="small"
@@ -2794,6 +2853,86 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                     ),
                   }}
                 />
+                {/* Restore quick note bar button when user hid it */}
+                {isEditMode && !isKidsMode && !showNoteInputStrip && (
+                  <Tooltip title={t.showQuickNoteBar || 'Show quick note bar'}>
+                    <IconButton
+                      size="small"
+                      aria-label={t.showQuickNoteBar || 'Show quick note bar'}
+                      data-analytics-label="show_note_input_strip"
+                      onClick={() => {
+                        toggleNoteInputStrip();
+                        trackViewerEvent('note_input_strip_toggle', { visible: true });
+                      }}
+                      sx={{
+                        flexShrink: 0,
+                        borderRadius: '8px',
+                        border: '1px solid',
+                        borderColor: 'divider',
+                        color: 'text.secondary',
+                        '&:hover': {
+                          borderColor: 'primary.main',
+                          color: 'primary.main',
+                          bgcolor: 'action.hover',
+                        },
+                      }}
+                    >
+                      <HeroIcon icon={MusicNote} sx={{ fontSize: 16 }} />
+                    </IconButton>
+                  </Tooltip>
+                )}
+                {/* Customize palette buttons toggle */}
+                {isEditMode && !isKidsMode && activeTab !== 'tab' && (
+                  <Tooltip
+                    title={
+                      isCustomizingPalette
+                        ? t.doneCustomizingPalette || 'Done customizing'
+                        : t.customizePaletteButtons || 'Customize palette buttons'
+                    }
+                  >
+                    <IconButton
+                      size="small"
+                      aria-label={
+                        isCustomizingPalette
+                          ? t.doneCustomizingPalette || 'Done customizing'
+                          : t.customizePaletteButtons || 'Customize palette buttons'
+                      }
+                      aria-pressed={isCustomizingPalette}
+                      data-analytics-label="toggle_customize_palette"
+                      onClick={toggleCustomizePalette}
+                      sx={{
+                        flexShrink: 0,
+                        position: 'relative',
+                        borderRadius: '8px',
+                        border: '1px solid',
+                        borderColor: isCustomizingPalette ? 'primary.main' : 'divider',
+                        bgcolor: isCustomizingPalette ? 'rgba(51, 168, 84, 0.12)' : 'transparent',
+                        color: isCustomizingPalette ? 'primary.main' : 'text.secondary',
+                        '&:hover': {
+                          borderColor: 'primary.main',
+                          color: 'primary.main',
+                          bgcolor: 'action.hover',
+                        },
+                      }}
+                    >
+                      <HeroIcon icon={AdjustmentsHorizontalIcon} sx={{ fontSize: 17 }} />
+                      {!isCustomizingPalette && hiddenPaletteButtons.size > 0 && (
+                        <Box
+                          aria-hidden
+                          sx={{
+                            position: 'absolute',
+                            top: 3,
+                            right: 3,
+                            width: 6,
+                            height: 6,
+                            borderRadius: '50%',
+                            bgcolor: 'primary.main',
+                          }}
+                        />
+                      )}
+                    </IconButton>
+                  </Tooltip>
+                )}
                 {/* Floating over the score, the panel needs its own way to get out of the way. */}
                 {floatSubmenu && (
                   <IconButton
@@ -2852,6 +2991,14 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                       isPremium={isPremiumUser}
                       isFeaturePremium={isFeaturePremium}
                       onPremiumAction={handlePremiumAction}
+                      hiddenItemIds={hiddenPaletteButtons}
+                      pinnedItemIds={pinnedPaletteButtons}
+                      activeProfile={activeProfile}
+                      isCustomizing={isEditMode && isCustomizingPalette}
+                      onToggleCustomize={isEditMode ? toggleCustomizePalette : undefined}
+                      onToggleHideItem={toggleHiddenPaletteButton}
+                      onTogglePinItem={togglePinnedPaletteButton}
+                      onResetHidden={resetHiddenPaletteButtons}
                     />
                   ) : activeTab === 'tab' ? (
                     <GuitarTab
@@ -2879,6 +3026,14 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                       isPremium={isPremiumUser}
                       isFeaturePremium={isFeaturePremium}
                       onPremiumAction={handlePremiumAction}
+                      hiddenItemIds={hiddenPaletteButtons}
+                      pinnedItemIds={pinnedPaletteButtons}
+                      activeProfile={activeProfile}
+                      isCustomizing={isEditMode && isCustomizingPalette}
+                      onToggleCustomize={isEditMode ? toggleCustomizePalette : undefined}
+                      onToggleHideItem={toggleHiddenPaletteButton}
+                      onTogglePinItem={togglePinnedPaletteButton}
+                      onResetHidden={resetHiddenPaletteButtons}
                     />
                   )}
                 </>
@@ -3595,6 +3750,14 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                           isPremium={isPremiumUser}
                           isFeaturePremium={isFeaturePremium}
                           onPremiumAction={handlePremiumAction}
+                          hiddenItemIds={hiddenPaletteButtons}
+                          pinnedItemIds={pinnedPaletteButtons}
+                          activeProfile={activeProfile}
+                          isCustomizing={isEditMode && isCustomizingPalette}
+                          onToggleCustomize={isEditMode ? toggleCustomizePalette : undefined}
+                          onToggleHideItem={toggleHiddenPaletteButton}
+                          onTogglePinItem={togglePinnedPaletteButton}
+                          onResetHidden={resetHiddenPaletteButtons}
                         />
                       </Box>
                     ) : activeTab === 'tab' ? (
@@ -3623,6 +3786,14 @@ function NoteInputToolbarImpl(props: NoteInputToolbarProps) {
                         isPremium={isPremiumUser}
                         isFeaturePremium={isFeaturePremium}
                         onPremiumAction={handlePremiumAction}
+                        hiddenItemIds={hiddenPaletteButtons}
+                        pinnedItemIds={pinnedPaletteButtons}
+                        activeProfile={activeProfile}
+                        isCustomizing={isEditMode && isCustomizingPalette}
+                        onToggleCustomize={isEditMode ? toggleCustomizePalette : undefined}
+                        onToggleHideItem={toggleHiddenPaletteButton}
+                        onTogglePinItem={togglePinnedPaletteButton}
+                        onResetHidden={resetHiddenPaletteButtons}
                       />
                     )}
                   </Box>

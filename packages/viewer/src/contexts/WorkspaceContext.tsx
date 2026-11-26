@@ -1,7 +1,44 @@
 /* eslint-disable react-refresh/only-export-components */
-import { type ReactNode, createContext, useContext, useState } from 'react';
+import { type ReactNode, createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 export type WorkspaceType = 'PERSONAL' | 'SCHOOL';
+
+export const HIDDEN_PALETTE_BUTTONS_STORAGE_KEY = 'scorelabs_hidden_palette_buttons';
+export const PINNED_PALETTE_BUTTONS_STORAGE_KEY = 'scorelabs_pinned_palette_buttons';
+export const SHOW_NOTE_INPUT_STRIP_STORAGE_KEY = 'scorelabs_show_note_input_strip';
+
+function loadStringArray(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string');
+  } catch {
+    return [];
+  }
+}
+
+function saveStringArray(key: string, ids: string[]): void {
+  try {
+    if (ids.length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(ids));
+    }
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+function loadShowNoteInputStrip(): boolean {
+  try {
+    const raw = localStorage.getItem(SHOW_NOTE_INPUT_STRIP_STORAGE_KEY);
+    return raw !== 'false';
+  } catch {
+    return true;
+  }
+}
 
 interface SchoolWorkspaceInfo {
   uuid: string;
@@ -14,9 +51,17 @@ interface WorkspaceContextType {
   activeSchool: SchoolWorkspaceInfo | null;
   advancedPalette: boolean;
   simplifiedMode: boolean;
+  hiddenPaletteButtons: ReadonlySet<string>;
+  pinnedPaletteButtons: string[];
+  showNoteInputStrip: boolean;
   setWorkspace: (type: WorkspaceType, school?: SchoolWorkspaceInfo) => void;
   toggleAdvancedPalette: () => void;
   toggleSimplifiedMode: () => void;
+  toggleHiddenPaletteButton: (id: string) => void;
+  resetHiddenPaletteButtons: (ids?: Iterable<string>) => void;
+  togglePinnedPaletteButton: (id: string) => void;
+  clearPinnedPaletteButtons: () => void;
+  toggleNoteInputStrip: () => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextType | undefined>(undefined);
@@ -47,6 +92,69 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const saved = localStorage.getItem('scorelabs_simplified_mode');
     return saved === 'true';
   });
+
+  const [hiddenPaletteButtonList, setHiddenPaletteButtonList] = useState<string[]>(() =>
+    loadStringArray(HIDDEN_PALETTE_BUTTONS_STORAGE_KEY),
+  );
+
+  const [pinnedPaletteButtons, setPinnedPaletteButtons] = useState<string[]>(() =>
+    loadStringArray(PINNED_PALETTE_BUTTONS_STORAGE_KEY),
+  );
+
+  const [showNoteInputStrip, setShowNoteInputStrip] = useState<boolean>(loadShowNoteInputStrip);
+
+  const hiddenPaletteButtons = useMemo<ReadonlySet<string>>(
+    () => new Set(hiddenPaletteButtonList),
+    [hiddenPaletteButtonList],
+  );
+
+  const toggleHiddenPaletteButton = useCallback((id: string) => {
+    setHiddenPaletteButtonList((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      saveStringArray(HIDDEN_PALETTE_BUTTONS_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const resetHiddenPaletteButtons = useCallback((ids?: Iterable<string>) => {
+    setHiddenPaletteButtonList((prev) => {
+      if (!ids) {
+        saveStringArray(HIDDEN_PALETTE_BUTTONS_STORAGE_KEY, []);
+        return [];
+      }
+
+      const toRestore = new Set(ids);
+      const next = prev.filter((item) => !toRestore.has(item));
+      saveStringArray(HIDDEN_PALETTE_BUTTONS_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const togglePinnedPaletteButton = useCallback((id: string) => {
+    setPinnedPaletteButtons((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      saveStringArray(PINNED_PALETTE_BUTTONS_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const clearPinnedPaletteButtons = useCallback(() => {
+    setPinnedPaletteButtons([]);
+    saveStringArray(PINNED_PALETTE_BUTTONS_STORAGE_KEY, []);
+  }, []);
+
+  const toggleNoteInputStrip = useCallback(() => {
+    setShowNoteInputStrip((prev) => {
+      const next = !prev;
+
+      try {
+        localStorage.setItem(SHOW_NOTE_INPUT_STRIP_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const toggleAdvancedPalette = () => {
     setAdvancedPalette((prev) => {
@@ -87,9 +195,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         activeSchool,
         advancedPalette,
         simplifiedMode,
+        hiddenPaletteButtons,
+        pinnedPaletteButtons,
+        showNoteInputStrip,
         setWorkspace,
         toggleAdvancedPalette,
         toggleSimplifiedMode,
+        toggleHiddenPaletteButton,
+        resetHiddenPaletteButtons,
+        togglePinnedPaletteButton,
+        clearPinnedPaletteButtons,
+        toggleNoteInputStrip,
       }}
     >
       {children}

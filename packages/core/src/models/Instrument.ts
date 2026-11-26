@@ -910,7 +910,10 @@ const INSTRUMENT_NAME_MAP: Array<{ pattern: RegExp; preset: InstrumentPreset }> 
       /oboe|hautbois|cor\s*anglais|corno\s*inglese|cor\s*inglese|english\s*horn|englischhorn/i,
     preset: InstrumentPreset.Oboe,
   },
-  { pattern: /bass.*clarinet|bassklarinette/i, preset: InstrumentPreset.BassClarinet },
+  {
+    pattern: /bass.*clarinet|clarinet.*bass|bassklarinette/i,
+    preset: InstrumentPreset.BassClarinet,
+  },
   { pattern: /clarinet|klarinette|clarinette|clarinete/i, preset: InstrumentPreset.Clarinet },
   { pattern: /bassoon|fagott|basson/i, preset: InstrumentPreset.Bassoon },
   { pattern: /alto.*sax|asax/i, preset: InstrumentPreset.AltoSax },

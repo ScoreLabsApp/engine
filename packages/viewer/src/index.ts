@@ -23,6 +23,8 @@ export type { NoteSelection } from './hooks/types';
 // Hum-to-Score & Unified Audio-to-Score, for hosts that record or upload audio outside the editor.
 export { useHumTranscribe } from './hooks/useHumTranscribe';
 export type { HumMicError, HumTrainingUploader } from './hooks/useHumTranscribe';
+export { polishHumIdeaScore } from './utils/humTranscription';
+export type { PolishedHumScoreResult } from './utils/humTranscription';
 export {
   transcribeAudioFileToScore,
   decodeAudioBlobToMonoPcm,

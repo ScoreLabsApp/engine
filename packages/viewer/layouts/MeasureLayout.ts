@@ -543,13 +543,17 @@ export function resolveColumnBarDuration(
   let writtenMax = 0;
   let isPickup = Boolean(score.measureMetadata[mIdx]?.isPickup);
 
-  for (const { staff } of staves) {
-    const m = staff.measures[mIdx];
+  for (let sIdx = 0; sIdx < staves.length; sIdx++) {
+    const m = staves[sIdx].staff.measures[mIdx];
     if (!m) continue;
     if (m.isPickup) isPickup = true;
-    for (const v of m.voices) {
+    const voices = m.voices;
+
+    for (let vIdx = 0; vIdx < voices.length; vIdx++) {
+      const v = voices[vIdx];
       if (isWholeBarRestVoice(v)) continue;
-      const dur = v.reduce((sum, ns) => sum + ns.getDurationValue(), 0);
+      let dur = 0;
+      for (let k = 0; k < v.length; k++) dur += v[k].getDurationValue();
       if (dur > writtenMax) writtenMax = dur;
     }
   }
@@ -559,6 +563,8 @@ export function resolveColumnBarDuration(
   }
   return Math.max(tsDuration, writtenMax);
 }
+
+const spacingSegmentsCache = new WeakMap<Measure, Map<string, SpacingSegment[]>>();
 
 export function collectSpacingSegments(
   measure: Measure,
@@ -574,6 +580,19 @@ export function collectSpacingSegments(
    */
   barDuration?: number,
 ): SpacingSegment[] {
+  const fontsReady =
+    typeof document === 'undefined' || !document.fonts || document.fonts.status === 'loaded';
+  const canCache = fontsReady && !courtesy && onsetSnapper(measure) === quantizeOnset;
+  const cacheKey = canCache
+    ? `${config.staffLineSpacing}|${config.musicFont}|${config.spacingExponent}|${config.lyricsStyle?.fontSize ?? ''}|${config.noteNamePlacement ?? ''}|${clef}|${keySignature?.fifths ?? 0}|${barDuration ?? ''}`
+    : '';
+
+  if (canCache) {
+    const byKey = spacingSegmentsCache.get(measure);
+    const cached = byKey?.get(cacheKey);
+    if (cached) return cached;
+  }
+
   const { staffLineSpacing } = config;
   const allOnsets = new Set<number>();
   const nonWholeMax = Math.max(
@@ -993,6 +1012,16 @@ export function collectSpacingSegments(
   }
 
   widenForLyrics(measure, config, segments);
+
+  if (canCache) {
+    let byKey = spacingSegmentsCache.get(measure);
+
+    if (!byKey) {
+      byKey = new Map();
+      spacingSegmentsCache.set(measure, byKey);
+    }
+    byKey.set(cacheKey, segments);
+  }
 
   return segments;
 }
@@ -2217,12 +2246,11 @@ export function calculateMeasureLayout(
       // Each head by its own width, as within one chord: Fauré's *Libera me* had a natural in
       // the lower voice set into the semibreves over it.
       const leftX = Math.min(
-        ...layouts.flatMap((nl) => [
-          nl.x,
-          ...nl.noteheadLayouts.map((nh) =>
-            accidentalEdgeOf(nh, staffLineSpacing * scaleOf(nl, config)),
+        ...layouts.flatMap((nl) =>
+          nl.noteheadLayouts.map((nh) =>
+            accidentalEdgeOf(nh, staffLineSpacing * scaleOf(nl, config), nl.lineCount),
           ),
-        ]),
+        ),
       );
       const { columnOf, columnOffsets } = packAccidentalColumns(marked);
 

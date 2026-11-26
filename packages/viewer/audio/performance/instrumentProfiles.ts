@@ -221,49 +221,60 @@ const PROFILES: Partial<Record<InstrumentPreset, InstrumentProfile>> = {
   [InstrumentPreset.Celesta]: p(STRUCK, { velocityToTimbre: 0.2 }),
 
   // ---- Strings: bowed instruments swell and vibrate; the harp is plucked.
+  // Backed by `string_ensemble_1` (differentiated per instrument via formant EQ) so
+  // solo, chamber, and orchestral strings all have authentic bowed warmth instead of
+  // the reedy accordion-like tone of GM solo string patches.
   [InstrumentPreset.Violin]: p(SUSTAINED, {
     bowedString: true,
-    vibrato: { depthCents: 24, rateHz: 5.8, onsetSec: 0.3, amDepth: 0.08 },
-    envelope: { attack: 0.08, decay: 0.1, sustain: 1, release: 0.35 },
+    vibrato: { depthCents: 16, rateHz: 5.5, onsetSec: 0.34, amDepth: 0.02 },
+    envelope: { attack: 0.045, decay: 0.1, sustain: 1, release: 0.38 },
+    sampleSustainSec: 2.8,
     pan: -0.35,
-    defaultReverb: 30,
+    defaultReverb: 34,
     eq: [
-      { type: 'peaking', freq: 350, gainDb: 2.0, Q: 1.2 },
-      { type: 'highshelf', freq: 7000, gainDb: -2.5 },
+      { type: 'peaking', freq: 310, gainDb: 1.8, Q: 1.0 },
+      { type: 'peaking', freq: 2450, gainDb: -2.0, Q: 1.1 },
+      { type: 'highshelf', freq: 6800, gainDb: -0.6 },
     ],
   }),
   [InstrumentPreset.Viola]: p(SUSTAINED, {
     bowedString: true,
-    vibrato: { depthCents: 22, rateHz: 5.4, onsetSec: 0.32, amDepth: 0.08 },
-    envelope: { attack: 0.09, decay: 0.1, sustain: 1, release: 0.35 },
+    vibrato: { depthCents: 14, rateHz: 5.2, onsetSec: 0.36, amDepth: 0.02 },
+    envelope: { attack: 0.052, decay: 0.1, sustain: 1, release: 0.38 },
+    sampleSustainSec: 2.8,
     pan: -0.1,
-    defaultReverb: 30,
+    defaultReverb: 34,
     eq: [
-      { type: 'peaking', freq: 300, gainDb: 2.2, Q: 1.2 },
-      { type: 'highshelf', freq: 6500, gainDb: -2.5 },
+      { type: 'peaking', freq: 320, gainDb: 2.6, Q: 1.0 },
+      { type: 'peaking', freq: 2200, gainDb: -2.4, Q: 1.1 },
+      { type: 'highshelf', freq: 5200, gainDb: -2.4 },
     ],
   }),
   [InstrumentPreset.Cello]: p(SUSTAINED, {
     bowedString: true,
-    vibrato: { depthCents: 20, rateHz: 5, onsetSec: 0.35, amDepth: 0.07 },
-    envelope: { attack: 0.1, decay: 0.1, sustain: 1, release: 0.4 },
+    vibrato: { depthCents: 13, rateHz: 4.9, onsetSec: 0.38, amDepth: 0.018 },
+    envelope: { attack: 0.06, decay: 0.1, sustain: 1, release: 0.44 },
+    sampleSustainSec: 3.0,
     pan: 0.2,
-    defaultReverb: 28,
+    defaultReverb: 32,
     eq: [
-      { type: 'peaking', freq: 220, gainDb: 2.5, Q: 1.1 },
-      { type: 'highshelf', freq: 6000, gainDb: -2.0 },
+      { type: 'peaking', freq: 195, gainDb: 3.0, Q: 0.9 },
+      { type: 'peaking', freq: 1800, gainDb: -2.6, Q: 1.1 },
+      { type: 'highshelf', freq: 4400, gainDb: -2.8 },
     ],
   }),
   [InstrumentPreset.DoubleBass]: p(SUSTAINED, {
     bowedString: true,
-    vibrato: { depthCents: 16, rateHz: 4.6, onsetSec: 0.4, amDepth: 0.06 },
-    envelope: { attack: 0.12, decay: 0.12, sustain: 1, release: 0.45 },
+    vibrato: { depthCents: 10, rateHz: 4.5, onsetSec: 0.42, amDepth: 0.015 },
+    envelope: { attack: 0.08, decay: 0.12, sustain: 1, release: 0.48 },
+    sampleSustainSec: 2.8,
     velocityToTimbre: 0.45,
     pan: 0.35,
-    defaultReverb: 25,
+    defaultReverb: 28,
     eq: [
-      { type: 'lowshelf', freq: 120, gainDb: 2.0 },
-      { type: 'highshelf', freq: 5000, gainDb: -3.0 },
+      { type: 'lowshelf', freq: 110, gainDb: 2.4 },
+      { type: 'peaking', freq: 1100, gainDb: -2.5, Q: 1.1 },
+      { type: 'highshelf', freq: 3800, gainDb: -3.5 },
     ],
   }),
   [InstrumentPreset.Harp]: p(STRUCK, {
@@ -645,6 +656,60 @@ export function getInstrumentProfile(instrument?: Instrument): InstrumentProfile
   const byPreset = instrument.sound ? PROFILES[instrument.sound as InstrumentPreset] : undefined;
   if (byPreset) return byPreset;
   return FAMILY_DEFAULTS[instrument.family] ?? STRUCK;
+}
+
+/**
+ * Tailors a bowed string profile when backed by the orchestral `string_ensemble_1`
+ * patch: each section keeps its own acoustic formant signature (silky violins,
+ * warm alto violas, resonant cellos) and restrained vibrato, since the ensemble
+ * sample already contains natural multi-player chorus.
+ */
+export function withSectionStringProfile(
+  profile: InstrumentProfile,
+  sound?: string,
+): InstrumentProfile {
+  if (!profile.bowedString) return profile;
+
+  switch (sound) {
+    case InstrumentPreset.Violin:
+      return p(profile, {
+        vibrato: { depthCents: 8, rateHz: 5.4, onsetSec: 0.36, amDepth: 0.015 },
+        envelope: { attack: 0.048, decay: 0.1, sustain: 1, release: 0.42 },
+        sampleSustainSec: 2.8,
+        defaultReverb: 38,
+        eq: [
+          { type: 'peaking', freq: 310, gainDb: 1.6, Q: 1.0 },
+          { type: 'peaking', freq: 2450, gainDb: -2.2, Q: 1.1 },
+          { type: 'highshelf', freq: 6500, gainDb: -0.8 },
+        ],
+      });
+    case InstrumentPreset.Viola:
+      return p(profile, {
+        vibrato: { depthCents: 7, rateHz: 5.1, onsetSec: 0.38, amDepth: 0.015 },
+        envelope: { attack: 0.055, decay: 0.1, sustain: 1, release: 0.42 },
+        sampleSustainSec: 2.8,
+        defaultReverb: 38,
+        eq: [
+          { type: 'peaking', freq: 320, gainDb: 2.6, Q: 1.0 },
+          { type: 'peaking', freq: 2200, gainDb: -2.6, Q: 1.1 },
+          { type: 'highshelf', freq: 5000, gainDb: -2.5 },
+        ],
+      });
+    case InstrumentPreset.Cello:
+      return p(profile, {
+        vibrato: { depthCents: 6, rateHz: 4.8, onsetSec: 0.4, amDepth: 0.012 },
+        envelope: { attack: 0.062, decay: 0.1, sustain: 1, release: 0.46 },
+        sampleSustainSec: 3.0,
+        defaultReverb: 36,
+        eq: [
+          { type: 'peaking', freq: 190, gainDb: 3.0, Q: 0.9 },
+          { type: 'peaking', freq: 1800, gainDb: -2.8, Q: 1.1 },
+          { type: 'highshelf', freq: 4200, gainDb: -3.0 },
+        ],
+      });
+    default:
+      return profile;
+  }
 }
 
 export { STRUCK, SUSTAINED, PERCUSSIVE };

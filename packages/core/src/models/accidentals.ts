@@ -148,12 +148,16 @@ export function resolveMeasureAccidentals(
 ): Map<Note, Accidental | null> {
   const { resolved, courtesy: owed } = walkMeasure(measure, keySignature, courtesy);
 
+  if (owed.size === 0) return resolved;
+
   // A courtesy sign is spelled like any other: from the pitch, natural included.
+  const withCourtesy = new Map(resolved);
+
   for (const note of owed) {
-    resolved.set(note, accidentalForAlter(note.pitch!.alter) ?? Accidental.Natural);
+    withCourtesy.set(note, accidentalForAlter(note.pitch!.alter) ?? Accidental.Natural);
   }
 
-  return resolved;
+  return withCourtesy;
 }
 
 /**
@@ -188,6 +192,14 @@ function barEvents(measure: Measure): { onset: number; note: Note }[] {
   return events.sort((a, b) => a.onset - b.onset);
 }
 
+interface WalkMeasureResult {
+  resolved: Map<Note, Accidental | null>;
+  endState: Map<string, number>;
+  courtesy: Set<Note>;
+}
+
+const walkMeasureCache = new WeakMap<Measure, Map<number, WalkMeasureResult>>();
+
 /**
  * One pass over a bar: which sign each note prints, what each letter-and-octave is left
  * sounding at the barline, and which notes are owed a courtesy sign.
@@ -196,11 +208,20 @@ function walkMeasure(
   measure: Measure,
   keySignature: KeySignature | undefined,
   courtesy?: CourtesyAccidentalContext,
-): { resolved: Map<Note, Accidental | null>; endState: Map<string, number>; courtesy: Set<Note> } {
+): WalkMeasureResult {
+  const mode = courtesy?.mode ?? 'none';
+  const cacheable = mode === 'none' || !courtesy?.previous;
+  const cacheKey = (keySignature?.fifths ?? 0) + (mode === 'nextBarAndOctaves' ? 100 : 0);
+
+  if (cacheable) {
+    const byKey = walkMeasureCache.get(measure);
+    const cached = byKey?.get(cacheKey);
+    if (cached) return cached;
+  }
+
   const resolved = new Map<Note, Accidental | null>();
   const owed = new Set<Note>();
   const keyAlters = keySignatureAlters(keySignature);
-  const mode = courtesy?.mode ?? 'none';
 
   /** What each letter *in a given octave* currently sounds like, within this bar. */
   const state = new Map<string, number>();
@@ -273,7 +294,18 @@ function walkMeasure(
     }
   }
 
-  return { resolved, endState: state, courtesy: owed };
+  const result: WalkMeasureResult = { resolved, endState: state, courtesy: owed };
+
+  if (cacheable) {
+    let byKey = walkMeasureCache.get(measure);
+
+    if (!byKey) {
+      byKey = new Map();
+      walkMeasureCache.set(measure, byKey);
+    }
+    byKey.set(cacheKey, result);
+  }
+  return result;
 }
 
 /**

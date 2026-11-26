@@ -16,7 +16,12 @@ import { MusicXMLParser } from '../importers/MusicXMLParser';
 import { DEFAULT_LAYOUT_CONFIG, LayoutConfig } from '../layouts/LayoutConfig';
 import type { ScoreAnnotation } from '../layouts/LayoutConfig';
 import { VIEW_LAYOUT_OVERRIDE_KEYS } from '../layouts/LayoutConfig';
-import { SCORE_VIEW_ID, resolveViewLayoutConfig, viewHasOverrides } from '../layouts/ViewLayout';
+import {
+  SCORE_VIEW_ID,
+  resolveViewLayoutConfig,
+  viewHasOverrides,
+  viewLayoutStructureKey,
+} from '../layouts/ViewLayout';
 import { Instrument, InstrumentPreset, PRESET_INSTRUMENTS } from '../models/Instrument';
 import { Measure } from '../models/Measure';
 import { Note } from '../models/Note';
@@ -75,6 +80,7 @@ import { assignmentModes } from './utils/assignmentModes';
 import {
   cleanupLegacyAutosaves,
   clearScoreDraft,
+  getScoreDraft,
   saveScoreDraft,
   saveScoreDraftSyncFallback,
 } from './utils/draftStorage';
@@ -284,9 +290,33 @@ export default function App() {
     redo,
     canUndo,
     canRedo,
-    reset: resetScore,
+    reset: rawResetScore,
     historyStep,
   } = useHistory<Score>(() => Score.empty(), sameScoreContent);
+
+  const [scoreLoadEpoch, setScoreLoadEpoch] = useState(0);
+  const resetScore = useCallback(
+    (next: Score) => {
+      rawResetScore(next);
+      setScoreLoadEpoch((e) => e + 1);
+      // Sync layoutConfig in the same render batch as the loaded score so `effectiveLayoutConfig`
+      // does not run `fitTallSystem` once at DEFAULT_LAYOUT_CONFIG (7px) before the effect syncs
+      // `next.layoutConfig` (e.g. 3px on a 44-staff orchestral score) and lays out twice.
+      if (next.layoutConfig && Object.keys(next.layoutConfig).length > 0) {
+        const params = new URLSearchParams(window.location.search);
+        const pageless = params.get('pageless') === 'true';
+
+        setLayoutConfigState((prev) =>
+          keepIfShallowEqual(prev, {
+            ...prev,
+            ...next.layoutConfig,
+            ...(pageless ? { pageless: true } : {}),
+          }),
+        );
+      }
+    },
+    [rawResetScore],
+  );
 
   const [zoomLevel, setZoomLevel] = useState(() => {
     if (typeof window === 'undefined') return 1;
@@ -411,12 +441,27 @@ export default function App() {
    * What we actually draw with: the score's own layout, plus the active view's overrides,
    * with `auto` note sizes fitted to the parts that view puts on the page.
    *
+   * Keyed on structural/layout inputs rather than the whole `Score` reference so ordinary
+   * note/measure edits do not re-run full-score rastral fitting (`fitTallSystem` / `fitNoteSize`)
+   * on every keystroke.
+   *
    * Every consumer reads this rather than `layoutConfig` — including hit-testing, which
    * would otherwise land clicks on the wrong note whenever a view changed the size.
    */
+  const scoreForLayoutRef = useRef(score);
+  scoreForLayoutRef.current = score;
+  const layoutStructureKey = viewLayoutStructureKey(score, activeViewId);
   const effectiveLayoutConfig = useMemo(
-    () => resolveViewLayoutConfig(score, layoutConfig, activeViewId),
-    [score, layoutConfig, activeViewId],
+    () => resolveViewLayoutConfig(scoreForLayoutRef.current, layoutConfig, activeViewId),
+    [
+      layoutStructureKey,
+      scoreLoadEpoch,
+      layoutConfig,
+      activeViewId,
+      score.layoutConfig,
+      score.scoreViews,
+      score.staffGroups,
+    ],
   );
 
   /**
@@ -971,19 +1016,22 @@ export default function App() {
 
     // Extract scoreId (UUID) from the URL
     // Examples: api.scorelabs.app/scores/UUID or /scores/UUID.json
+    let resolvedScoreId = scoreUrlRaw;
+
     if (scoreUrlRaw.includes('/scores/')) {
       const parts = scoreUrlRaw.split('/');
       const lastPart = parts[parts.length - 1].split('?')[0].split('.')[0];
 
       if (lastPart && lastPart.length > 20) {
         // Simple UUID heuristic
-        setScoreId(lastPart);
-      } else {
-        setScoreId(scoreUrlRaw);
+        resolvedScoreId = lastPart;
       }
-    } else {
-      setScoreId(scoreUrlRaw);
     }
+    setScoreId(resolvedScoreId);
+    const isGuestOrTempScore =
+      scoreUrlRaw.includes('/scores/temp/') ||
+      scoreUrlRaw.endsWith('/new_score.json') ||
+      !isScoreLabs;
 
     const loadScore = async (url: string, isForcedMusicXml: boolean = false) => {
       let finalUrl = url;
@@ -1024,19 +1072,37 @@ export default function App() {
           (contentType?.includes('application/json') || finalUrl.split('?')[0].endsWith('.json'))
         ) {
           interface ScoreResponse {
-            score?: ScoreJSON;
+            score?: ScoreJSON | string | null;
+            mxl?: string | null;
+            mxl_url?: string | null;
             pdf?: string | null;
             has_source_pdf?: boolean;
             assignment?: AssignmentMetadata;
           }
           const data = (await res.json()) as ScoreResponse;
-          // If it's a ScoreLabs API response, the score data is in data.score
-          const scoreData = data.score ? data.score : data;
-          newScore = Score.fromJSON(scoreData as ScoreJSON);
 
           if (data && data.assignment) {
             setAssignment(data.assignment);
           }
+
+          const rawScore =
+            typeof data.score === 'string' ? (JSON.parse(data.score) as ScoreJSON) : data.score;
+          const scoreData = rawScore ?? (data as unknown as ScoreJSON);
+
+          if (!scoreData || !Array.isArray(scoreData.parts)) {
+            const fallbackMxl = data.mxl || data.mxl_url;
+
+            if (fallbackMxl && fallbackMxl !== url) {
+              if (data && data.pdf) {
+                setSourcePdfUrl(data.pdf);
+              }
+              await loadScore(fallbackMxl, true);
+              return;
+            }
+            throw new Error(`Invalid score response: missing parts array (URL: ${finalUrl})`);
+          }
+
+          newScore = Score.fromJSON(scoreData);
 
           if (data && data.pdf) {
             setSourcePdfUrl(data.pdf);
@@ -1179,6 +1245,20 @@ export default function App() {
 
         if (newScore.parts.length > 0 && newScore.getMeasureCount() === 0) {
           newScore = newScore.addMeasureAtTheEnd();
+        }
+
+        // Restore locally auto-saved draft for guest / temporary scores so page reloads
+        // or HMR never wipe unsaved work.
+        if (isGuestOrTempScore && resolvedScoreId) {
+          try {
+            const savedDraft = await getScoreDraft(resolvedScoreId);
+
+            if (savedDraft && typeof savedDraft === 'object') {
+              newScore = Score.fromJSON(savedDraft as ScoreJSON);
+            }
+          } catch (draftErr) {
+            console.warn('[AutoSave] Could not restore guest draft:', draftErr);
+          }
         }
 
         resetScore(newScore);
@@ -1377,9 +1457,24 @@ export default function App() {
     });
   }, [score.parts.length]);
 
+  const partsInfoKey = useMemo(
+    () =>
+      score.parts.map((p) => `${p.id}\0${p.name}`).join('\x01') +
+      '\x02' +
+      score
+        .getViews()
+        .map((v) => `${v.id}\0${v.kind}\0${v.name}`)
+        .join('\x01'),
+    [score.parts, score.scoreViews],
+  );
+  const scoreForPartsInfoRef = useRef(score);
+  scoreForPartsInfoRef.current = score;
+
   useEffect(() => {
-    if (window.parent && score) {
-      const partsInfo = score.parts.map((p) => ({ name: p.name, id: p.id }));
+    const currentScore = scoreForPartsInfoRef.current;
+
+    if (window.parent && currentScore) {
+      const partsInfo = currentScore.parts.map((p) => ({ name: p.name, id: p.id }));
 
       window.parent.postMessage(
         {
@@ -1388,12 +1483,12 @@ export default function App() {
           visiblePartIndices,
           mutedPartIndices,
           activeViewId,
-          views: score.getViews().map((v) => ({ id: v.id, kind: v.kind, name: v.name })),
+          views: currentScore.getViews().map((v) => ({ id: v.id, kind: v.kind, name: v.name })),
         },
         '*',
       );
     }
-  }, [score, visiblePartIndices, mutedPartIndices, activeViewId]);
+  }, [partsInfoKey, visiblePartIndices, mutedPartIndices, activeViewId]);
 
   useEffect(() => {
     const fetchAnnotations = async () => {
@@ -2737,12 +2832,26 @@ export default function App() {
     [score, handleUpdateScore, isScoreLabs, handleSave],
   );
 
-  // On mount, clean up any legacy orphaned autosaves in localStorage to free browser quota
+  // Clean up legacy orphaned autosaves in localStorage while preserving the active score's draft
   useEffect(() => {
-    cleanupLegacyAutosaves();
-  }, []);
+    if (scoreId) {
+      cleanupLegacyAutosaves(scoreId);
+    }
+  }, [scoreId]);
 
-  // Auto-save logic
+  // Debounced local draft auto-save after any edit (protects guest/temp sessions on reload/HMR)
+  useEffect(() => {
+    if (!isDirty || !scoreId || !score) return;
+    const timer = window.setTimeout(() => {
+      const draft = score.withActiveViewId(activeViewId).withViewMode(viewMode);
+      saveScoreDraft(scoreId, draft.toJSON()).catch((err: unknown) => {
+        console.warn('[AutoSave] Failed to save debounced draft:', err);
+      });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [isDirty, scoreId, score, activeViewId, viewMode]);
+
+  // Periodic count-based backend/draft flush
   useEffect(() => {
     if (changeCount >= 10 && scoreId && score) {
       setChangeCount(0);

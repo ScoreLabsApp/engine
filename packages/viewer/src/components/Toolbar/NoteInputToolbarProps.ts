@@ -219,6 +219,9 @@ export interface NoteInputToolbarProps {
   onAddHandBracket?: (hand: 'LH' | 'RH') => void;
   isPickup?: boolean;
   onPickupChange?: (isPickup: boolean) => void;
+  /** Whether the floating Quick Actions toolbar is hidden by the user. */
+  quickActionsHidden?: boolean;
+  onToggleQuickActionsHidden?: () => void;
   selectedFret?: number;
   onFretChange?: (fret: number) => void;
   selectedString?: number;
@@ -460,6 +463,9 @@ export interface NoteInputToolbarProps {
   isInsertMode?: boolean;
   onShortcuts?: () => void;
   onToggleInsertMode?: (isInsert: boolean) => void;
+  isRepitchMode?: boolean;
+  onToggleRepitchMode?: (isRepitch: boolean) => void;
+  onFlipDirection?: () => void;
   isEngraveMode?: boolean;
   onToggleEngraveMode?: (isEngrave: boolean) => void;
   isSystemLocked?: boolean;

@@ -278,4 +278,55 @@ describe('SampleInstrument - realism features', () => {
     expect(detuneParams[0].setValueAtTime).toHaveBeenCalledWith(-35, 10);
     expect(detuneParams[1].setValueAtTime).toHaveBeenCalledWith(0, 10 + profile.sampleSustainSec);
   });
+
+  it('scales bowed string attack by note duration so sustained notes bloom while fast notes stay crisp', () => {
+    const attacks: number[] = [];
+
+    const mockPlayer: RawSoundfont = {
+      play: vi.fn((_midi, _when, options) => {
+        if (options?.attack !== undefined) attacks.push(options.attack);
+        return {
+          source: {
+            detune: createMockAudioParam(),
+            addEventListener: vi.fn(),
+          } as unknown as AudioBufferSourceNode,
+          env: createMockAudioNode(),
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          stop: vi.fn(),
+        } as unknown as ReturnType<RawSoundfont['play']>;
+      }),
+      stop: vi.fn(),
+    };
+
+    const mockCtx = {
+      createGain: vi.fn(() => ({
+        gain: createMockAudioParam(1),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      })),
+      createBiquadFilter: vi.fn(() => ({
+        frequency: createMockAudioParam(20000),
+        Q: createMockAudioParam(0.6),
+        gain: createMockAudioParam(0),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      })),
+      createStereoPanner: vi.fn(() => ({
+        pan: createMockAudioParam(0),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      })),
+    } as unknown as AudioContext;
+
+    const dest = createMockAudioNode();
+    const profile = getInstrumentProfile(PRESET_INSTRUMENTS[InstrumentPreset.Violin]);
+    const instrument = new SampleInstrument(mockPlayer, mockCtx, dest, profile);
+
+    instrument.play({ midi: 69, startSec: 0, durationSec: 0.15, velocity: 0.7 }, 0);
+    instrument.play({ midi: 69, startSec: 1, durationSec: 1.5, velocity: 0.7 }, 1);
+
+    expect(attacks[0]).toBeLessThan(0.02);
+    expect(attacks[1]).toBeGreaterThan(0.03);
+  });
 });

@@ -142,13 +142,23 @@ export class SampleInstrument {
     totalSec: number,
   ): void {
     const envelope = this.profile.envelope;
-    // Pre-recorded soundfont samples already contain the instrument's natural
-    // acoustic attack transient. Applying the full synth ADSR attack ramp on top
-    // mutes the recorded onset and makes strings/winds/brass speak 100-400ms late
-    // relative to percussive/struck instruments on simultaneous orchestral beats.
-    let attackSec = faded
-      ? RETRIGGER_FADE_SEC
-      : Math.min(0.012, envelope.attack) * (event.attackSoftness ?? 1);
+    // Pre-recorded soundfont samples already contain an onset transient, so non-bowed
+    // instruments keep a very short envelope attack (< 18 ms) to stay locked to the beat.
+    // Bowed strings are the exception: clamping their attack to 12 ms makes sustained
+    // chords snap in like an accordion reed. Scale their bow onset smoothly with note
+    // length so fast passages stay crisp while sustained chords bloom under the bow.
+    let attackSec: number;
+
+    if (faded) {
+      attackSec = this.profile.bowedString ? 0.32 : RETRIGGER_FADE_SEC;
+    } else if (this.profile.bowedString) {
+      const sustainBlend = Math.max(0, Math.min(1, (totalSec - 0.22) / 0.45));
+      const baseAttack =
+        0.014 + sustainBlend * Math.max(0, Math.min(0.055, envelope.attack) - 0.014);
+      attackSec = baseAttack * (event.attackSoftness ?? 1);
+    } else {
+      attackSec = Math.min(0.012, envelope.attack) * (event.attackSoftness ?? 1);
+    }
 
     if (!faded && this.profile.velocityAttackSlew) {
       const slew = this.profile.velocityAttackSlew;
@@ -157,7 +167,13 @@ export class SampleInstrument {
       attackSec = Math.max(0.001, attackSec * Math.max(0.5, Math.min(1.6, factor)));
     }
     if (!faded) {
-      const maxAttackSec = (event.attackSoftness ?? 1) > 1 ? 0.03 : 0.018;
+      const maxAttackSec = this.profile.bowedString
+        ? (event.attackSoftness ?? 1) > 1
+          ? 0.085
+          : 0.068
+        : (event.attackSoftness ?? 1) > 1
+          ? 0.03
+          : 0.018;
       attackSec = Math.min(maxAttackSec, attackSec);
     }
 
@@ -261,10 +277,10 @@ export class SampleInstrument {
           : 1;
 
         if (this.profile.bowedString) {
-          // Bow turnaround (cambio d'arco): subtle physical inflection on bow reversal
-          shaper.gain.setValueAtTime(0.05 * targetGain, safeWhen);
-          shaper.gain.linearRampToValueAtTime(0.85 * targetGain, safeWhen + 0.04);
-          shaper.gain.linearRampToValueAtTime(targetGain, safeWhen + RETRIGGER_FADE_SEC);
+          // Smooth bow turnaround (cambio d'arco) without an abrupt bellows jump
+          shaper.gain.setValueAtTime(0.02 * targetGain, safeWhen);
+          shaper.gain.linearRampToValueAtTime(0.55 * targetGain, safeWhen + 0.14);
+          shaper.gain.linearRampToValueAtTime(targetGain, safeWhen + 0.32);
         } else {
           shaper.gain.setValueAtTime(0, safeWhen);
           shaper.gain.linearRampToValueAtTime(targetGain, safeWhen + RETRIGGER_FADE_SEC);
@@ -335,7 +351,11 @@ export class SampleInstrument {
       if (event.vibrato) {
         lfo = this.ctx.createOscillator();
         lfo.type = 'sine';
-        lfo.frequency.value = event.vibrato.rateHz;
+        // Subtle deterministic per-note rate variation (±4%) so simultaneous string/wind
+        // voices never wobble in robotic phase-locked unison.
+        const rateJitter =
+          (((Math.round(event.midi * 13 + event.startSec * 7) % 9) - 4) / 4) * 0.04;
+        lfo.frequency.value = event.vibrato.rateHz * (1 + rateJitter);
 
         const onsetSec = Math.max(0.001, event.vibrato.onsetSec);
         const startProgress = Math.min(1, segmentOffsetSec / onsetSec);

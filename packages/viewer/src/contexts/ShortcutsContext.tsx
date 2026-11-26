@@ -47,6 +47,8 @@ export type SpecialAction =
   | 'repeat-selection'
   | 'slur'
   | 'tie'
+  | 'flip'
+  | 'toggle-repitch'
   | 'duration-up'
   | 'duration-down'
   | 'system-break'
@@ -108,6 +110,8 @@ export const DEFAULT_SHORTCUTS: Record<string, SpecialAction> = {
   r: 'repeat-selection',
   s: 'slur',
   ',': 'tie',
+  X: 'flip',
+  R: 'toggle-repitch',
   ']': 'duration-up',
   '[': 'duration-down',
   Delete: 'delete',
@@ -216,13 +220,24 @@ export const museScoreProfile: ShortcutProfile = {
     '5': Duration.Quarter,
     '6': Duration.Half,
     '7': Duration.Whole,
+    '8': Duration.Breve,
+    '9': Duration.Longa,
   },
   accidentals: {
     '+': Accidental.Sharp,
     '-': Accidental.Flat,
     '=': Accidental.Natural,
   },
-  special: { ...SHARED_SPECIAL },
+  special: (() => {
+    const base = { ...SHARED_SPECIAL };
+    delete base[','];
+    delete base['X'];
+    return {
+      ...base,
+      t: 'tie',
+      x: 'flip',
+    };
+  })(),
 };
 
 export const noteflightProfile: ShortcutProfile = {
@@ -312,6 +327,70 @@ export function formatKeyString(keyStr: string): string {
 export function getShortcutLabel(key: string, modifiers?: { shift?: boolean; cmd?: boolean }) {
   const suffix = `${modifiers?.shift ? 'Shift' : ''}${modifiers?.cmd ? 'Cmd' : ''}`;
   return formatKeyString(suffix ? `${key}_${suffix}` : key);
+}
+
+const PALETTE_ID_TO_SPECIAL: Record<string, SpecialAction> = {
+  rest: 'rest-mode',
+  dot1: 'toggle-dot',
+  tie: 'tie',
+  slur: 'slur',
+  enharmonic: 'enharmonic',
+  flipDirection: 'flip',
+  repitchMode: 'toggle-repitch',
+  systemBreak: 'system-break',
+  pageBreak: 'page-break',
+};
+
+const PALETTE_ID_TO_BOWING: Record<string, Bowing> = {
+  upbow: Bowing.UpBow,
+  downbow: Bowing.DownBow,
+};
+
+const findProfileKey = (
+  map: Partial<Record<string, string>>,
+  target: string,
+): string | undefined => {
+  for (const [key, val] of Object.entries(map)) {
+    if (val === target) return formatKeyString(key);
+  }
+  return undefined;
+};
+
+/**
+ * Resolves the human-readable shortcut for a palette item from the active
+ * ShortcutProfile, so tooltips always match the user's chosen preset
+ * (e.g. `5` for Quarter in MuseScore vs `3` in ScoreLabs).
+ */
+export function getShortcutForPaletteItem(
+  profile: ShortcutProfile | undefined,
+  item: { id: string; value?: unknown; shortcut?: string },
+): string | undefined {
+  if (!profile) return item.shortcut;
+
+  const special = PALETTE_ID_TO_SPECIAL[item.id];
+  if (special) return findProfileKey(profile.special, special);
+
+  const bowing = PALETTE_ID_TO_BOWING[item.id];
+  if (bowing) return findProfileKey(profile.bowing, bowing);
+
+  if (typeof item.value === 'string') {
+    const val = item.value;
+
+    if (Object.values(Duration).includes(val as Duration)) {
+      return findProfileKey(profile.durations, val);
+    }
+    if (Object.values(Accidental).includes(val as Accidental)) {
+      return findProfileKey(profile.accidentals, val);
+    }
+    if (Object.values(Articulation).includes(val as Articulation)) {
+      return findProfileKey(profile.articulations, val);
+    }
+    if (Object.values(Ornament).includes(val as Ornament)) {
+      return findProfileKey(profile.ornaments, val);
+    }
+  }
+
+  return item.shortcut;
 }
 
 export type ShortcutAction =

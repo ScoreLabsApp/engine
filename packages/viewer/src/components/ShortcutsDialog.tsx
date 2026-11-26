@@ -58,6 +58,8 @@ const CATEGORY_SECTIONS: { category: ShortcutCategory; titleKey: TKey; rows: Row
     category: 'durations',
     titleKey: 'sectionNoteDurations',
     rows: [
+      { actionValue: 'longa', labelKey: 'longa' },
+      { actionValue: 'breve', labelKey: 'breve' },
       { actionValue: 'whole', labelKey: 'scWholeNote' },
       { actionValue: 'half', labelKey: 'scHalfNote' },
       { actionValue: 'quarter', labelKey: 'scQuarterNote' },
@@ -129,6 +131,8 @@ const CATEGORY_SECTIONS: { category: ShortcutCategory; titleKey: TKey; rows: Row
       { actionValue: 'repeat-selection', labelKey: 'scRepeatSelection' },
       { actionValue: 'slur', labelKey: 'scSlur' },
       { actionValue: 'tie', labelKey: 'scTie' },
+      { actionValue: 'flip', labelKey: 'scFlipDirection' },
+      { actionValue: 'toggle-repitch', labelKey: 'scRepitchMode' },
       { actionValue: 'duration-up', labelKey: 'scDoubleDuration' },
       { actionValue: 'duration-down', labelKey: 'scHalveDuration' },
       { actionValue: 'system-break', labelKey: 'scSystemBreak' },

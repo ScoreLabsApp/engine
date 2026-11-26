@@ -47,6 +47,9 @@ export default defineConfig(({ mode }) => {
     // this the viewer never saw `VITE_API_URL` and silently fell back to the production
     // lambda, so a local dev session sent its local JWT to production and got 401s.
     envDir: path.resolve(__dirname, '../../'),
+    // The npm library must not carry `public/` (sample scores, drum samples, AMT models and
+    // the gitignored audit-library): those belong to the standalone app at viewer.scorelabs.app.
+    publicDir: isLib ? false : 'public',
     resolve: {
       alias: {
         '@scorelabs/core': path.resolve(__dirname, '../core/src'),

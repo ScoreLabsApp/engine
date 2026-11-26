@@ -13,6 +13,7 @@ import {
 } from '../models/types';
 import { accidentalAdvanceSpaces, accidentalInkSpaces } from '../rendering/glyphs/AccidentalGlyphs';
 import { noteheadExtents } from '../rendering/glyphs/NoteGlyphs';
+import { ENGRAVING_DEFAULTS } from '../rendering/glyphs/engravingDefaults';
 import { SMUFL, smuflAdvanceSpaces } from '../rendering/glyphs/smufl';
 import { isMusicFontReady } from '../rendering/musicFont';
 
@@ -111,8 +112,11 @@ export function accidentalDisplayOf(item: {
   );
 }
 
-/** The air between a chord and the accidental column nearest it, in staff spaces. */
-export const ACCIDENTAL_CHORD_CLEARANCE = 0.3;
+/** The air between a chord's leftmost notehead edge and the accidental column nearest it, in staff spaces. */
+export const ACCIDENTAL_CHORD_CLEARANCE = 0.25;
+
+/** The air between a ledger line's left end and the accidental column nearest it, in staff spaces. */
+const ACCIDENTAL_LEDGER_CLEARANCE = 0.15;
 
 /** Clear air between two accidentals sharing a column, in staff spaces. */
 const ACCIDENTAL_STACK_AIR = 0.15;
@@ -210,12 +214,13 @@ export function packAccidentalColumns<T extends AccidentalColumnItem>(
   });
 
   /**
-   * Distance from the chord to each column's sign, in staff spaces — where its centre goes.
+   * Distance from the chord's accidental edge (leftmost notehead edge minus chord clearance)
+   * to each column's sign centre, in staff spaces.
    *
-   * The first column stands a whole width off. Each further one steps half the width of the
-   * column before and half its own: the signs are centred on these, so stepping a whole width
-   * of the new column (as this did) left a natural beside a sharp a tenth of a space inside it.
-   * Liszt's tenth study printed three such pairs on its second page.
+   * Because each sign is centred on its offset, column 0 stands half its own width off the
+   * clearance line — keeping the air between the sign's right edge and the notehead uniform
+   * across narrow signs (natural, quarter-tones) and wide ones (double flat, cautionary).
+   * Each further column steps half the width of the column before and half its own.
    */
   const columnOffsets: number[] = [];
 
@@ -223,15 +228,19 @@ export function packAccidentalColumns<T extends AccidentalColumnItem>(
     const width = columnWidths.get(column) ?? 0;
     columnOffsets[column] =
       column === 0
-        ? width
+        ? width / 2
         : columnOffsets[column - 1] + ((columnWidths.get(column - 1) ?? 0) + width) / 2;
   }
+
+  const lastWidth = columnCount === 0 ? 0 : (columnWidths.get(columnCount - 1) ?? 0);
 
   return {
     columnOf,
     columnOffsets,
     totalSpaces:
-      columnCount === 0 ? 0 : ACCIDENTAL_CHORD_CLEARANCE + columnOffsets[columnCount - 1],
+      columnCount === 0
+        ? 0
+        : ACCIDENTAL_CHORD_CLEARANCE + columnOffsets[columnCount - 1] + lastWidth / 2,
   };
 }
 
@@ -265,7 +274,7 @@ export interface CalculateNoteLayoutOptions {
  * used to use — gives a flat the same slot as a sharp and squeezes a double-flat.
  */
 function accidentalWidth(accidental: Accidental, display?: AccidentalDisplay): number {
-  const enclosed = !!display?.parenthesized || !!display?.bracketed;
+  const enclosed = !!display?.cautionary || !!display?.parenthesized || !!display?.bracketed;
 
   // Where the font is drawing the sign, its own advance is the width to reserve — the two
   // disagree by enough to matter: a natural is a third narrower than the hand-drawn one and a
@@ -415,20 +424,32 @@ export function headStaffPosition(pitch: Pitch, clef: Clef, lineCount: number): 
 }
 
 /**
- * Where a head's accidentals are measured from: its centre, moved out by however much wider than
- * a black head it is. `nh.x` is a head's centre and the chord clearance assumes a black head's
- * half-width from it; a semibreve is half a space wider.
+ * Where a head's accidentals are measured from: its actual left edge, pushed out further when
+ * the head carries a ledger line so the sign clears the ledger line rather than letting the
+ * line pierce it.
+ *
+ * `nh.x` is a head's centre, so adding `noteheadExtents(...).left` gives the left edge of the
+ * glyph whatever its duration or shape (quarter, semibreve, displaced second).
  */
 export function accidentalEdgeOf(
-  nh: { x: number; note: { duration: Duration; notehead?: NoteheadShape } },
+  nh: { x: number; staffPosition?: number; note: { duration: Duration; notehead?: NoteheadShape } },
   ls: number,
+  lineCount: number = 5,
 ): number {
-  const blackHalfWidth = -noteheadExtents(Duration.Quarter, NoteheadShape.Normal, ls).left;
-  return (
-    nh.x +
-    noteheadExtents(nh.note.duration, nh.note.notehead ?? NoteheadShape.Normal, ls).left +
-    blackHalfWidth
-  );
+  const headLeft =
+    nh.x + noteheadExtents(nh.note.duration, nh.note.notehead ?? NoteheadShape.Normal, ls).left;
+  const firstLedger = lineCount + 1;
+
+  if (nh.staffPosition !== undefined && Math.abs(nh.staffPosition) >= firstLedger) {
+    const ledgerExtra = Math.max(
+      0,
+      ENGRAVING_DEFAULTS.legerLineExtension +
+        ACCIDENTAL_LEDGER_CLEARANCE -
+        ACCIDENTAL_CHORD_CLEARANCE,
+    );
+    return headLeft - ledgerExtra * ls;
+  }
+  return headLeft;
 }
 
 export function calculateNoteLayout(options: CalculateNoteLayoutOptions): NoteLayout {
@@ -710,7 +731,7 @@ export function calculateNoteLayout(options: CalculateNoteLayoutOptions): NoteLa
     // Each head by its own width. `nh.x` is a head's centre and the clearance assumes a black
     // head's half-width from it; a semibreve is half a space wider, so a displaced one reached
     // that much further left and sat on the accidental in front of it.
-    const chordLeftX = Math.min(x, ...noteheads.map((nh) => accidentalEdgeOf(nh, ls)));
+    const chordLeftX = Math.min(...noteheads.map((nh) => accidentalEdgeOf(nh, ls, lineCount)));
 
     notesWithAccidentals.forEach((nh) => {
       // Clearance between the chord and the first column.

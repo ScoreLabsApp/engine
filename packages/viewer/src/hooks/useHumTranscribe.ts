@@ -3,9 +3,9 @@ import * as Tone from 'tone';
 
 import { Metronome } from '../../audio/Metronome';
 import { CapturedAudio, PitchDetector } from '../../audio/PitchDetector';
+import { runHumTranscriptionInWorker } from '../../audio/transcribe/transcribeAudioFileInBrowser';
 import { Score } from '../../models/Score';
 import { trackNoteEntry, trackViewerEvent } from '../services/analytics';
-import { transcribeHumBufferIntoScore } from '../utils/audioTranscribe/audioScoreBuilder';
 import { HumNoteSegmenter } from '../utils/humSegmenter';
 import {
   applyHumTranscriptionToScore,
@@ -201,7 +201,7 @@ export function useHumTranscribe({
     if (target && onUpdateScore) {
       if (capturedPcm && capturedPcm.samples.length >= Math.round(capturedPcm.sampleRate * 0.12)) {
         try {
-          const unified = await transcribeHumBufferIntoScore(
+          const unified = await runHumTranscriptionInWorker(
             score,
             target,
             capturedPcm.samples,

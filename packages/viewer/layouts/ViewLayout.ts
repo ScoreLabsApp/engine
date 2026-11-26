@@ -9,7 +9,8 @@ import {
   ScoreView,
 } from '@scorelabs/core';
 
-import { fitNoteSize, overflowsPage } from './NoteSizeFit';
+import { fitNoteSize, layoutOverflowsPage, overflowsPage } from './NoteSizeFit';
+import { calculateScoreLayout } from './ScoreLayout';
 
 /**
  * The largest staff an auto-fitted part grows to, in px per staff space (a 7.9 mm staff).
@@ -137,7 +138,12 @@ function fitTallSystem(score: Score, config: LayoutConfig): LayoutConfig {
   // off the bottom of the paper with the footer printed across the bass drums.
   const atRisk = staves * TALL_SYSTEM_STAFF_PITCH * config.staffLineSpacing > contentHeight * 0.5;
 
-  if (!atRisk || !overflowsPage(score, config)) return config;
+  if (!atRisk) return config;
+
+  const initialLayout = calculateScoreLayout(score, config, undefined, undefined, {
+    stopOnOverflow: true,
+  });
+  if (!layoutOverflowsPage(initialLayout, config)) return config;
 
   // The half-pixel ladder `fitNoteSize` walks is coarse down here: the Nutcracker's 44 staves
   // missed the page at 2.5 px by 7 px of 1344, and took 2 — a fifth smaller than the 2.45 that
@@ -145,7 +151,11 @@ function fitTallSystem(score: Score, config: LayoutConfig): LayoutConfig {
   // When a massive full-orchestral score (e.g. 50+ staves) overflows even at 2px, allow scaling
   // down to 1.0px so all staves fit inside the page boundaries and do not collide with footers.
   const minNoteSize = Math.min(AUTO_NOTE_SIZE_MIN, 1.0);
-  let fits = fitNoteSize(score, config, { max: config.staffLineSpacing, min: minNoteSize });
+  let fits = fitNoteSize(score, config, {
+    max: config.staffLineSpacing,
+    min: minNoteSize,
+    ceilingLayout: initialLayout,
+  });
   let overflows = Math.min(fits + AUTO_NOTE_SIZE_STEP, config.staffLineSpacing);
 
   for (let i = 0; i < TALL_SYSTEM_REFINE_STEPS && overflows - fits > 0.01; i++) {
@@ -165,6 +175,18 @@ const TALL_SYSTEM_REFINE_STEPS = 5;
  * clears never needs checking: five lines, and a gap no normal staff distance goes under.
  */
 const TALL_SYSTEM_STAFF_PITCH = 8;
+
+/**
+ * Structural fingerprint of the score fields that affect `resolveViewLayoutConfig` (part/staff
+ * roster, staff sizes/line counts, cover page). Ordinary note/measure edits leave this string
+ * unchanged, so the editor does not re-run full-score rastral fitting on every keystroke.
+ */
+export function viewLayoutStructureKey(score: Score, viewId: string | undefined): string {
+  const partsKey = score.parts
+    .map((p) => `${p.id}:${p.staves.map((s) => `${s.lineCount}:${s.sizeScale ?? 1}`).join(',')}`)
+    .join('|');
+  return `${viewId ?? ''}|${score.hasCoverPage ? 1 : 0}|${partsKey}`;
+}
 
 /** Does this view differ from the plain score layout in any way the user chose? */
 export function viewHasOverrides(view: ScoreView | undefined): boolean {

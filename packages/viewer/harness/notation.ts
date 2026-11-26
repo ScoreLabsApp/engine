@@ -1117,9 +1117,9 @@ const CASES: Case[] = [
         new Pitch((octave + 1) * 12 + DIATONIC[step] + alter, step, alter, octave);
 
       /** A note whose sign is stated outright, so the quarter-tone ones can be shown at all. */
-      const signed = (step: number, accidental: Accidental, display?: object) =>
+      const signed = (step: number, accidental: Accidental, display?: object, octave = 4) =>
         new NoteSet([
-          new Note(Duration.Quarter, altered(step, 0)).copyWith({
+          new Note(Duration.Quarter, altered(step, 0, octave)).copyWith({
             accidental,
             // `editorial` forces the sign without an enclosure, which is the only way to show
             // a quarter-tone one: no pitch can carry a fractional alteration for it to derive.
@@ -1131,7 +1131,9 @@ const CASES: Case[] = [
         new NoteSet([new Note(Duration.Quarter, altered(step, alter))]);
 
       return score([
-        new Measure([[derived(0, 1), derived(1, -1), derived(2, 0), derived(3, 2)]]),
+        new Measure([
+          [derived(0, 1), derived(1, -1), signed(2, Accidental.Natural), derived(3, 2)],
+        ]),
         new Measure([
           [
             derived(4, -2),
@@ -1153,7 +1155,7 @@ const CASES: Case[] = [
             signed(5, Accidental.Sharp, { bracketed: true }),
             signed(6, Accidental.Natural, { bracketed: true }),
             signed(0, Accidental.DoubleSharp, { bracketed: true }),
-            derived(1, 1),
+            signed(5, Accidental.Natural, undefined, 5),
           ],
         ]),
       ]);

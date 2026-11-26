@@ -263,6 +263,13 @@ export function pasteMeasureColumns(
       ? col.timeSignature!
       : newScore.getTimeSignatureAt(destMIdx);
 
+    const pendingWrites: Array<{
+      partIndex: number;
+      staffIndex: number;
+      measureIndex: number;
+      measure: Measure;
+    }> = [];
+
     for (const staffData of col.staves) {
       const destOrder = targetOrder + (staffData.staffOrder - minSourceOrder);
       const dest = allStaves[destOrder];
@@ -304,8 +311,53 @@ export function pasteMeasureColumns(
         Boolean(existing?.isPickup),
       );
 
-      newScore = newScore.replaceMeasure(dest.partIndex, dest.staffIndex, destMIdx, written);
+      pendingWrites.push({
+        partIndex: dest.partIndex,
+        staffIndex: destStaffIndex,
+        measureIndex: destMIdx,
+        measure: written,
+      });
       pastedAt.push({ order: destOrder, measureIndex: destMIdx });
+    }
+
+    if (pendingWrites.length === 1) {
+      const w = pendingWrites[0];
+      newScore = newScore.replaceMeasure(w.partIndex, w.staffIndex, w.measureIndex, w.measure);
+    } else if (pendingWrites.length > 1) {
+      const byPart = new Map<number, Map<number, Map<number, Measure>>>();
+
+      for (const w of pendingWrites) {
+        let byStaff = byPart.get(w.partIndex);
+
+        if (!byStaff) {
+          byStaff = new Map();
+          byPart.set(w.partIndex, byStaff);
+        }
+
+        let byMeasure = byStaff.get(w.staffIndex);
+
+        if (!byMeasure) {
+          byMeasure = new Map();
+          byStaff.set(w.staffIndex, byMeasure);
+        }
+        byMeasure.set(w.measureIndex, w.measure);
+      }
+
+      const updatedParts = newScore.parts.map((part, pIdx) => {
+        const byStaff = byPart.get(pIdx);
+        if (!byStaff) return part;
+        const updatedStaves = part.staves.map((staff, sIdx) => {
+          const byMeasure = byStaff.get(sIdx);
+          if (!byMeasure) return staff;
+          const updatedMeasures = staff.measures.slice();
+          byMeasure.forEach((m, mIdx) => {
+            updatedMeasures[mIdx] = m;
+          });
+          return staff.withMeasures(updatedMeasures);
+        });
+        return part.withStaves(updatedStaves);
+      });
+      newScore = newScore.withParts(updatedParts);
     }
 
     if (needKeySigChange || needTimeSigChange) {

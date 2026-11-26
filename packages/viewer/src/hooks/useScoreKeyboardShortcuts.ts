@@ -17,6 +17,7 @@ import {
   Duration,
   KitPiece,
   Ornament,
+  StemDirection,
   ViewMode,
   calculateDurationValue,
   decomposeDuration,
@@ -414,6 +415,76 @@ export function useScoreKeyboardShortcuts({
         }
         onUpdateScore(nextScore);
         return;
+      }
+
+      // Alt+Up / Alt+Down outside Engrave Mode jumps between staves (e.g. Treble ↔ Bass)
+      // at the same measure and beat onset, matching Dorico's grand-staff navigation.
+      if (
+        !isEngraveMode &&
+        e.altKey &&
+        !isCmd &&
+        !e.shiftKey &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+        !selectedMarking
+      ) {
+        const allStaves: { partIndex: number; staffIndex: number }[] = [];
+        score.parts.forEach((part, partIndex) => {
+          part.staves.forEach((staff, staffIndex) => {
+            if (!staff.isMirror) allStaves.push({ partIndex, staffIndex });
+          });
+        });
+        if (allStaves.length > 1) {
+          e.preventDefault();
+          const from = selection[0] ?? {
+            partIndex: allStaves[0].partIndex,
+            staffIndex: allStaves[0].staffIndex,
+            measureIndex: currentVisibleMeasure,
+            noteIndex: 0,
+            voiceIndex: 0,
+          };
+          const curIdx = allStaves.findIndex(
+            (st) => st.partIndex === from.partIndex && st.staffIndex === from.staffIndex,
+          );
+          const safeCur = curIdx >= 0 ? curIdx : 0;
+          const dir = e.key === 'ArrowUp' ? -1 : 1;
+          const nextIdx = Math.max(0, Math.min(allStaves.length - 1, safeCur + dir));
+
+          if (nextIdx !== safeCur) {
+            const target = allStaves[nextIdx];
+            const fromMeasure =
+              score.parts[from.partIndex]?.staves[from.staffIndex]?.measures[from.measureIndex];
+            const onset = fromMeasure
+              ? fromMeasure.getNoteOffset(from.voiceIndex ?? 0, from.noteIndex)
+              : 0;
+            const targetMeasure =
+              score.parts[target.partIndex]?.staves[target.staffIndex]?.measures[from.measureIndex];
+            const targetVoice = targetMeasure?.getVoice(0) ?? [];
+            let bestNoteIdx = 0;
+            let bestDiff = Infinity;
+            let acc = 0;
+
+            for (let i = 0; i < targetVoice.length; i++) {
+              const diff = Math.abs(acc - onset);
+
+              if (diff < bestDiff) {
+                bestDiff = diff;
+                bestNoteIdx = i;
+              }
+              acc += targetVoice[i].getDurationValue();
+            }
+            setIsFullMeasureSelection(false);
+            setSelection([
+              {
+                partIndex: target.partIndex,
+                staffIndex: target.staffIndex,
+                measureIndex: from.measureIndex,
+                noteIndex: bestNoteIdx,
+                voiceIndex: 0,
+              },
+            ]);
+          }
+          return;
+        }
       }
 
       if (
@@ -848,6 +919,9 @@ export function useScoreKeyboardShortcuts({
         setSelectedMarking(null);
         setSelectedRoadmap(null);
         setGhostNote(null);
+        if (toolState.isRepitchMode) {
+          setToolState((prev) => ({ ...prev, isRepitchMode: false }));
+        }
         return;
       } else if (special === 'system-break' || special === 'page-break') {
         if (!isEditMode || !onUpdateScore || selection.length === 0) return;
@@ -1548,6 +1622,56 @@ export function useScoreKeyboardShortcuts({
         const cursorSel = selection.length === 1 ? selection[0] : null;
         const cursorNote = cursorSel && getNoteFromScore(score, cursorSel);
 
+        // Re-pitch mode (MuseScore-style): overwrite the selected note's pitch while
+        // preserving its exact duration, dots, ties, and markings, then jump to the
+        // next pitched note in the same voice.
+        if (toolState.isRepitchMode && !addToChord && cursorSel && cursorNote && !cursorNote.isRest) {
+          const rawPitch = pitchForLetter(
+            noteName,
+            letterEntryReference(score, cursorSel),
+            'nearest',
+            score.getKeySignatureAt(cursorSel.measureIndex),
+          );
+          const repitched = toolState.accidental
+            ? cursorNote.withPitch(rawPitch).applyAccidental(toolState.accidental)
+            : cursorNote.withPitch(rawPitch);
+          const soundPitch = repitched.notes[0]?.pitch ?? rawPitch;
+          audioPlayer?.playPitch(soundPitch, 500, score.parts[cursorSel.partIndex]?.instrument);
+
+          const nextScore = updateNoteInScore(score, cursorSel, () => repitched);
+          onUpdateScore(nextScore);
+          trackNoteEntry('keyboard_shortcut', 'pitch_change');
+
+          // Advance to the next non-rest note in the same part/staff/voice.
+          const staff = nextScore.parts[cursorSel.partIndex]?.staves[cursorSel.staffIndex];
+          const vIdx = cursorSel.voiceIndex || 0;
+          let nextSel: NoteSelection | null = null;
+
+          if (staff) {
+            outer: for (let mIdx = cursorSel.measureIndex; mIdx < staff.measures.length; mIdx++) {
+              const voiceNotes = staff.measures[mIdx].getVoice(vIdx) ?? [];
+              const startIdx = mIdx === cursorSel.measureIndex ? cursorSel.noteIndex + 1 : 0;
+
+              for (let nIdx = startIdx; nIdx < voiceNotes.length; nIdx++) {
+                if (!voiceNotes[nIdx].isRest) {
+                  nextSel = {
+                    partIndex: cursorSel.partIndex,
+                    staffIndex: cursorSel.staffIndex,
+                    measureIndex: mIdx,
+                    noteIndex: nIdx,
+                    voiceIndex: vIdx,
+                  };
+                  break outer;
+                }
+              }
+            }
+          }
+          if (nextSel) {
+            setSelection([nextSel]);
+          }
+          return;
+        }
+
         if (cursorSel && cursorNote?.isRest && !toolState.isInsertMode) {
           const rawPitch = pitchForLetter(
             noteName,
@@ -1818,6 +1942,61 @@ export function useScoreKeyboardShortcuts({
         e.preventDefault();
         trackEditorAction('tie', 'keyboard_shortcut');
         handleTieChange(!toolState.tie);
+      } else if (isEditMode && special === 'flip') {
+        e.preventDefault();
+        trackEditorAction('flipDirection', 'keyboard_shortcut');
+        if (selectedMarking?.kind === 'slur' && onUpdateScore) {
+          const slurNum = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 1;
+          onUpdateScore(
+            updateNoteInScore(score, selectedMarking.start, (n) => {
+              const slurs = n.slurs?.length ? n.slurs : n.slur ? [n.slur] : [];
+              return n.withSlurs(
+                slurs.map((s) =>
+                  (s.number ?? 1) === slurNum && s.placement === 'start'
+                    ? { ...s, direction: s.direction === 'down' ? 'up' : 'down' }
+                    : s,
+                ),
+              );
+            }),
+          );
+        } else if (selectedMarking?.kind === 'tie' && onUpdateScore) {
+          const tieIdx = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 0;
+          onUpdateScore(
+            updateNoteInScore(score, { ...selectedMarking.start, pitchIndex: tieIdx }, (n) => {
+              const target = n.notes[tieIdx] ?? n.notes[0];
+              if (!target) return n;
+              const currentDir = target.tieSpans?.find((t) => t.placement === 'start')?.direction;
+              const nextDir: 'up' | 'down' = currentDir === 'down' ? 'up' : 'down';
+              return new NoteSet(
+                n.notes.map((note, idx) => (idx === tieIdx ? note.withTieDirection(nextDir) : note)),
+              );
+            }),
+          );
+        } else if (selection.length > 0 && onUpdateScore) {
+          applyBulkUpdate((currScore, sel) =>
+            updateNoteInScore(currScore, sel, (n) => {
+              if (n.isRest) return n;
+              const current = n.stemDirection;
+              let next: StemDirection;
+
+              if (current === StemDirection.Up) next = StemDirection.Down;
+              else if (current === StemDirection.Down) next = StemDirection.Up;
+              else {
+                const midi = n.notes[0]?.pitch?.midiNumber ?? 71;
+                next = midi >= 71 ? StemDirection.Up : StemDirection.Down;
+              }
+              return n.withStemDirection(next);
+            }),
+          );
+        }
+      } else if (isEditMode && special === 'toggle-repitch') {
+        e.preventDefault();
+        trackEditorAction('repitchMode', 'keyboard_shortcut');
+        setToolState((prev) => ({
+          ...prev,
+          isRepitchMode: !prev.isRepitchMode,
+          isInsertMode: !prev.isRepitchMode ? false : prev.isInsertMode,
+        }));
       } else if (isEditMode && special === 'cross-staff-up') {
         e.preventDefault();
         trackEditorAction('cross_staff_up', 'keyboard_shortcut');

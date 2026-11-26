@@ -42,6 +42,8 @@ import {
   calculateDurationValue,
 } from './types.js';
 
+const EMPTY_LYRICS: Lyric[] = [];
+
 export class Note {
   constructor(
     public readonly duration: Duration,
@@ -320,15 +322,27 @@ export class Note {
    * still read now. It was passed through as it stood, so every consumer asked a string for
    * its `.text` and got nothing: the word `undefined` was set under each of those notes.
    */
-  get allLyrics(): Lyric[] {
-    const stored =
-      this.lyrics && this.lyrics.length > 0 ? this.lyrics : this.lyric ? [this.lyric] : [];
+  private _allLyrics?: Lyric[];
+  private _durationValue?: number;
 
-    return stored.map((entry) => {
+  get allLyrics(): Lyric[] {
+    if (this._allLyrics !== undefined) return this._allLyrics;
+
+    const hasLyrics = this.lyrics && this.lyrics.length > 0;
+
+    if (!hasLyrics && !this.lyric) {
+      this._allLyrics = EMPTY_LYRICS;
+      return EMPTY_LYRICS;
+    }
+
+    const stored = hasLyrics ? this.lyrics! : [this.lyric!];
+    const normalized = stored.map((entry) => {
       const value: Lyric | string = entry;
 
       return typeof value === 'string' ? { text: value } : value;
     });
+    this._allLyrics = normalized;
+    return normalized;
   }
 
   /**
@@ -342,7 +356,11 @@ export class Note {
    * Get the duration value (quarter note = 1)
    */
   getDurationValue(): number {
-    if (this.isGrace) return 0;
+    if (this._durationValue !== undefined) return this._durationValue;
+    if (this.isGrace) {
+      this._durationValue = 0;
+      return 0;
+    }
 
     let val = calculateDurationValue(this.duration, this.dotCount);
 
@@ -351,11 +369,13 @@ export class Note {
     }
 
     if (this.nestedTuplets && this.nestedTuplets.length > 0) {
-      for (const nt of this.nestedTuplets) {
+      for (let i = 0; i < this.nestedTuplets.length; i++) {
+        const nt = this.nestedTuplets[i];
         val = val * (nt.normal / nt.actual);
       }
     }
 
+    this._durationValue = val;
     return val;
   }
 

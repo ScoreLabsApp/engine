@@ -1570,6 +1570,8 @@ export class Measure {
     return this.copyWith({ keySignature });
   }
 
+  private _clefChanges?: { onset: number; clef: Clef }[];
+
   /**
    * The clef changes written between this bar's notes, in time order, each at the onset of the
    * note it is printed before (quarter notes from the barline).
@@ -1579,6 +1581,8 @@ export class Measure {
    * onset on are read in it.
    */
   get clefChanges(): { onset: number; clef: Clef }[] {
+    if (this._clefChanges !== undefined) return this._clefChanges;
+
     const changes: { onset: number; clef: Clef }[] = [];
 
     for (const voice of this.voices) {
@@ -1591,15 +1595,19 @@ export class Measure {
       }
     }
 
-    return changes.sort((a, b) => a.onset - b.onset);
+    if (changes.length > 1) changes.sort((a, b) => a.onset - b.onset);
+    this._clefChanges = changes;
+    return changes;
   }
 
   /** The clef in force at an onset: the latest change at or before it, else the bar's own. */
   clefAt(onset: number, fallback?: Clef): Clef | undefined {
+    const changes = this.clefChanges;
     let clef = this.clef ?? fallback;
+    if (changes.length === 0) return clef;
 
-    for (const change of this.clefChanges) {
-      if (change.onset <= onset + 1e-6) clef = change.clef;
+    for (let i = 0; i < changes.length; i++) {
+      if (changes[i].onset <= onset + 1e-6) clef = changes[i].clef;
     }
     return clef;
   }

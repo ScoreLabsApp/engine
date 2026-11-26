@@ -32,7 +32,7 @@
     "test:visual:ui": "playwright test --ui",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "preversion": "npm run build && npm run lint",
+    "preversion": "npm run lint",
     "postversion": "git push && git push --tags",
     "release:patch": "npm version patch && npm publish --access public",
     "release:minor": "npm version minor && npm publish --access public",
@@ -46,7 +46,8 @@
     "bench:follower": "FOLLOWER_BENCH=1 vitest run bench/follower.bench.test.ts",
     "bench:edit": "tsx scripts/bench-edit.ts",
     "bench:interaction": "tsx scripts/bench-interaction.ts",
-    "bench:bundle": "tsx scripts/bench-bundle.ts"
+    "bench:bundle": "tsx scripts/bench-bundle.ts",
+    "prepublishOnly": "npm run build:lib && node scripts/check-pack.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",

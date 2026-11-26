@@ -2022,6 +2022,20 @@ export const paletteButtons: Record<string, PaletteItemConfig<unknown>[]> = {
       keywords: ['insert mode', 'push right', 'ripple', 'shift notes', 'insert'],
       labelKey: 'insertModeTooltip',
     },
+    {
+      id: 'repitchMode',
+      actionKey: 'onToggleRepitchMode',
+      isToggle: true,
+      toggleKey: 'isRepitchMode',
+      keywords: ['repitch', 're-pitch', 'overwrite pitch', 'keep rhythm', 'musescore'],
+      labelKey: 'repitchModeTooltip',
+    },
+    {
+      id: 'flipDirection',
+      actionKey: 'onFlipDirection',
+      keywords: ['flip', 'invert', 'stem', 'slur', 'tie', 'direction', 'musescore'],
+      labelKey: 'flipDirectionTooltip',
+    },
   ],
   lines: [
     /*
@@ -3325,6 +3339,8 @@ export const paletteSubmenus: Record<string, SubmenuConfig[]> = {
         'graceSlash',
         'graceAfter',
         'insertMode',
+        'repitchMode',
+        'flipDirection',
       ],
     },
     {

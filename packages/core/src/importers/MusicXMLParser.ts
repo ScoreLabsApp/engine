@@ -471,7 +471,12 @@ export class MusicXMLParser {
   /** Inflates one zip entry as text, giving up as soon as it passes `maxBytes`. */
   private static readZipEntryText(entry: JSZip.JSZipObject, maxBytes: number): Promise<string> {
     return new Promise((resolve, reject) => {
-      const chunks: Uint8Array[] = [];
+      // Decode each inflated chunk incrementally via streaming TextDecoder instead of
+      // buffering all chunks and allocating one contiguous `new Uint8Array(total)` at
+      // the end — large orchestral scores can otherwise hit `RangeError: Array buffer
+      // allocation failed` under browser memory pressure.
+      const decoder = new TextDecoder();
+      const textParts: string[] = [];
       let total = 0;
       let settled = false;
       // `internalStream` is public JSZip API (it inflates in chunks) but missing from its typings.
@@ -488,7 +493,14 @@ export class MusicXMLParser {
             reject(new Error(`Invalid MXL: ${entry.name} unzips to more than ${maxBytes} bytes`));
             return;
           }
-          chunks.push(chunk);
+          try {
+            const decoded = decoder.decode(chunk, { stream: true });
+            if (decoded) textParts.push(decoded);
+          } catch (err) {
+            settled = true;
+            stream.pause();
+            reject(err);
+          }
         })
         .on('error', (err: Error) => {
           if (settled) return;
@@ -498,14 +510,13 @@ export class MusicXMLParser {
         .on('end', () => {
           if (settled) return;
           settled = true;
-          const joined = new Uint8Array(total);
-          let offset = 0;
-
-          for (const chunk of chunks) {
-            joined.set(chunk, offset);
-            offset += chunk.length;
+          try {
+            const tail = decoder.decode();
+            if (tail) textParts.push(tail);
+            resolve(textParts.join(''));
+          } catch (err) {
+            reject(err);
           }
-          resolve(new TextDecoder().decode(joined));
         })
         .resume();
     });
@@ -1345,7 +1356,7 @@ export class MusicXMLParser {
         named &&
         (!instrument ||
           instrument.sound === 'piano' ||
-          (!ambiguous && instrument.family !== named.guess.family))
+          (!ambiguous && instrument.sound !== named.guess.sound))
       ) {
         instrument = named.guess;
       }

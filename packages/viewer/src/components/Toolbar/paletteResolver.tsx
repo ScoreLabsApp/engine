@@ -62,6 +62,7 @@ import {
   NoteheadShape,
   OttavaType,
 } from '../../../models/types';
+import { type ShortcutProfile, getShortcutForPaletteItem } from '../../contexts/ShortcutsContext';
 import {
   AccidentalDisplayGlyphIcon,
   ArpeggioGlyphIcon,
@@ -329,6 +330,8 @@ function iconFor(
     showEditingPanel: <HeroIcon icon={CursorArrowRaysIcon} sx={{ fontSize: 17 }} />,
     showMovementsPanel: <HeroIcon icon={QueueListIcon} sx={{ fontSize: 17 }} />,
     insertMode: <HeroIcon icon={DocumentPlusIcon} sx={{ fontSize: 17 }} />,
+    repitchMode: <HeroIcon icon={ArrowPathIcon} sx={{ fontSize: 16 }} />,
+    flipDirection: <SwapVert sx={{ fontSize: 18 }} />,
     lockSystem: <LockSystemIcon sx={{ fontSize: 18 }} />,
     lockPage: <LockPageIcon sx={{ fontSize: 18 }} />,
     unlockFormat: <HeroIcon icon={LockOpenIcon} sx={{ fontSize: 17 }} />,
@@ -1534,9 +1537,9 @@ export const ASSIGNMENT_HIDDEN_ITEMS: Record<'student' | 'review', ReadonlySet<s
 export function resolveSubmenuItems(
   itemIds: string[],
   props: Props,
-  opts: { advancedPalette?: boolean; t: Record<string, string> },
+  opts: { advancedPalette?: boolean; t: Record<string, string>; activeProfile?: ShortcutProfile },
 ): ResolvedPaletteItem[] {
-  const { advancedPalette } = opts;
+  const { advancedPalette, activeProfile } = opts;
   const t = opts.t ?? {};
 
   return itemIds
@@ -1571,6 +1574,7 @@ export function resolveSubmenuItems(
 
       return {
         ...cfg,
+        shortcut: getShortcutForPaletteItem(activeProfile, cfg),
         label,
         icon: iconFor(cfg, t, props),
         title,

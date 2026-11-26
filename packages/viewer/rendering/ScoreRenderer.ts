@@ -75,6 +75,13 @@ import {
 } from './glyphs';
 import { ensureMusicFont } from './musicFont';
 
+/** Vertical padding (in logical px) around a tile's clipRect when culling staves. */
+export function tileStaffClipPad(staffLineSpacing: number): number {
+  return Math.max(120, staffLineSpacing * 25);
+}
+
+const crossStaffBeamGroupsCache = new WeakMap<StaffSystemLayout, Set<number>>();
+
 /**
  * How much clear gap a cross-staff passage has to leave under itself for the dynamics to stay
  * between the staves, in staff spaces.
@@ -438,8 +445,15 @@ export class ScoreRenderer {
     this.ctx.fillStyle = this.fgColor;
     this.ctx.strokeStyle = this.fgColor;
 
-    // If this is a cover page, render the cover page and return
-    if (page.isCoverPage || (score.hasCoverPage && pageIndex === 0)) {
+    // If this is a cover page, render the cover page and return.
+    // Strip mode lays out a single horizontal line of music with no cover page.
+    if (
+      page.isCoverPage ||
+      (!this.config.stripMode &&
+        score.hasCoverPage &&
+        pageIndex === 0 &&
+        page.systemLayouts.length === 0)
+    ) {
       this.drawCoverPage(score, page);
       return;
     }
@@ -466,10 +480,49 @@ export class ScoreRenderer {
 
     // Repeat endings are spans across bars, not marks on them, and one can run past a system
     // break — so they are resolved once for the whole score and each system draws its share.
-    const spans = voltaSpans(
-      score.measureMetadata.map((m) => m?.volta),
-      score.measureMetadata.map((m) => hasStartRepeat(m?.repeats)),
-    );
+    let hasAnyVolta = false;
+
+    for (let i = 0; i < score.measureMetadata.length; i++) {
+      if (score.measureMetadata[i]?.volta) {
+        hasAnyVolta = true;
+        break;
+      }
+    }
+
+    const spans = hasAnyVolta
+      ? voltaSpans(
+          score.measureMetadata.map((m) => m?.volta),
+          score.measureMetadata.map((m) => hasStartRepeat(m?.repeats)),
+        )
+      : [];
+
+    // Precompute barlinesThrough part-index sets once per page render using O(1) id lookup.
+    const barlinesThroughGroups: Set<number>[] = (() => {
+      const groups = score.staffGroups;
+      if (!groups || groups.length === 0) return [];
+      let partIndexById: Map<string, number> | undefined;
+      const result: Set<number>[] = [];
+
+      for (let g = 0; g < groups.length; g++) {
+        const group = groups[g];
+        if (!group.barlinesThrough) continue;
+        if (!partIndexById) {
+          partIndexById = new Map<string, number>();
+          for (let p = 0; p < score.parts.length; p++) {
+            partIndexById.set(score.parts[p].id, p);
+          }
+        }
+
+        const indices = new Set<number>();
+
+        for (let i = 0; i < group.partIds.length; i++) {
+          const idx = partIndexById.get(group.partIds[i]);
+          if (idx !== undefined) indices.add(idx);
+        }
+        result.push(indices);
+      }
+      return result;
+    })();
 
     // Render each system on this page
     page.systemLayouts.forEach((systemLayout, sysIdx) => {
@@ -497,16 +550,7 @@ export class ScoreRenderer {
       this.staffRenderer.drawSystemBarlines(
         systemLayout.staffLayouts,
         score.getMeasureCount(),
-        (score.staffGroups ?? [])
-          .filter((group) => group.barlinesThrough)
-          .map(
-            (group) =>
-              new Set(
-                group.partIds
-                  .map((id) => score.parts.findIndex((part) => part.id === id))
-                  .filter((index) => index >= 0),
-              ),
-          ),
+        barlinesThroughGroups,
       );
 
       // Draw system block (boxed text spanning the full system width) if present
@@ -564,16 +608,52 @@ export class ScoreRenderer {
       // One instruction is printed once per system, however many voices the file wrote it on.
       this.noteRenderer.beginSystem();
 
+      const staffIndexMap = new Map<StaffLayout, number>();
+      const stavesByPart = new Map<number, StaffLayout[]>();
+      systemLayout.staffLayouts.forEach((sl, idx) => {
+        staffIndexMap.set(sl, idx);
+        let list = stavesByPart.get(sl.partIndex);
+
+        if (!list) {
+          list = [];
+          stavesByPart.set(sl.partIndex, list);
+        }
+        list.push(sl);
+      });
+
+      let visibleStaffLayouts = systemLayout.staffLayouts;
+      let visiblePartSet: Set<number> | undefined;
+
+      if (clipRect && !this.config.stripMode && systemLayout.staffLayouts.length > 1) {
+        const staffPad = tileStaffClipPad(this.config.staffLineSpacing);
+        const clipTop = clipRect.top - staffPad;
+        const clipBottom = clipRect.bottom + staffPad;
+        const visibleParts = new Set<number>();
+
+        for (const sl of systemLayout.staffLayouts) {
+          if (sl.y + sl.height >= clipTop && sl.y <= clipBottom) {
+            visibleParts.add(sl.partIndex);
+          }
+        }
+        visiblePartSet = visibleParts;
+        visibleStaffLayouts = systemLayout.staffLayouts.filter((sl) =>
+          visibleParts.has(sl.partIndex),
+        );
+      }
+
+      const crossStaffGroups = this.crossStaffBeamGroups(systemLayout);
+
       // Marks are drawn from staff-wide lists of notes that have lost which bar and part they
       // came from, and a pedal row or a cross-staff beam reaches into the other staves.
-      for (const staffLayout of systemLayout.staffLayouts) {
+      for (const staffLayout of visibleStaffLayouts) {
         this.noteRenderer.indexStaff(staffLayout);
       }
 
       this.settleCrossStaffStems(systemLayout);
 
-      for (const staffLayout of systemLayout.staffLayouts) {
+      for (const staffLayout of visibleStaffLayouts) {
         this.useStaffScale(staffLayout);
+        const staffIdx = staffIndexMap.get(staffLayout) ?? 0;
         const part = score.parts[staffLayout.partIndex];
         const playableRange =
           this.config.showRangeWarnings && part?.instrument
@@ -581,7 +661,7 @@ export class ScoreRenderer {
             : undefined;
         this.noteRenderer.setInstrumentRange(playableRange);
         const stackEngine = new VerticalStackEngine(staffLayout.staffLineSpacing);
-        staffEngines.set(systemLayout.staffLayouts.indexOf(staffLayout), stackEngine);
+        staffEngines.set(staffIdx, stackEngine);
         this.noteRenderer.setStackEngine(stackEngine);
 
         // Draw staff lines
@@ -595,7 +675,7 @@ export class ScoreRenderer {
         }
 
         // Draw Tempo Marking (only on first staff of first system of score)
-        if (isFirstSystemOfScore && systemLayout.staffLayouts.indexOf(staffLayout) === 0) {
+        if (isFirstSystemOfScore && staffIdx === 0) {
           const hasMeasureTempo = score.measureMetadata[0]?.tempo;
 
           // A score whose file wrote no metronome mark opens with none (`hideScoreTempo`).
@@ -626,20 +706,17 @@ export class ScoreRenderer {
 
         // Draw the notes (including mid-measure signature changes)
         const crossBarlineInfo = this.crossBarlineBeamGroups(staffLayout);
+        const dynPlacement = this.dynamicPlacementFor(systemLayout, staffLayout);
         this.renderStaffNotes(
           score,
           staffLayout,
-          systemLayout.staffLayouts.indexOf(staffLayout) === 0,
+          staffIdx === 0,
           0,
-          this.dynamicPlacementFor(systemLayout, staffLayout),
-          this.crossStaffBeamGroups(systemLayout),
+          dynPlacement,
+          crossStaffGroups,
           crossBarlineInfo.skipNotes,
         );
-        this.drawCrossBarlineBeams(
-          staffLayout,
-          crossBarlineInfo.groups,
-          this.dynamicPlacementFor(systemLayout, staffLayout),
-        );
+        this.drawCrossBarlineBeams(staffLayout, crossBarlineInfo.groups, dynPlacement);
 
         // Draw auxiliary ossia staves (Behind Bars pp. 556–559) over measures that carry them
         this.renderOssiaStaves(score, staffLayout);
@@ -656,10 +733,10 @@ export class ScoreRenderer {
       // (Gould p. 105) has them placed among the *lowest* staff's marks: with that staff's
       // stack engine, once its slurs exist. Placed with its own, Chopin's right-hand `f` was set
       // on the left hand's slur running under the system (CHO-C16).
-      const engineOf = (sl: StaffLayout) => staffEngines.get(systemLayout.staffLayouts.indexOf(sl));
+      const engineOf = (sl: StaffLayout) => staffEngines.get(staffIndexMap.get(sl) ?? -1);
 
       const lowestOfPart = (sl: StaffLayout) => {
-        const ofPart = systemLayout.staffLayouts.filter((s) => s.partIndex === sl.partIndex);
+        const ofPart = stavesByPart.get(sl.partIndex)!;
         return ofPart[ofPart.length - 1];
       };
 
@@ -667,7 +744,7 @@ export class ScoreRenderer {
         placement.mode === 'below' && lowestOfPart(sl) !== sl;
 
       for (const phase of ['marks', 'spans'] as const) {
-        for (const staffLayout of systemLayout.staffLayouts) {
+        for (const staffLayout of visibleStaffLayouts) {
           this.useStaffScale(staffLayout);
           const placement = this.dynamicPlacementFor(systemLayout, staffLayout);
           const moved = movedUnder(staffLayout, placement);
@@ -680,9 +757,8 @@ export class ScoreRenderer {
           // Hairpins are placed on this staff's own dynamic line, so restore it — the note pass
           // above left the renderer holding whichever staff it finished on.
           this.noteRenderer.setDynamicPlacement(placement);
-          const siblings = systemLayout.staffLayouts.filter(
-            (s) => s !== staffLayout && s.partIndex === staffLayout.partIndex,
-          );
+          const partStaves = stavesByPart.get(staffLayout.partIndex) ?? [];
+          const siblings = partStaves.length > 1 ? partStaves.filter((s) => s !== staffLayout) : [];
           this.noteRenderer.setSiblingEngines(
             siblings.flatMap((s) => {
               const e = engineOf(s);
@@ -713,8 +789,8 @@ export class ScoreRenderer {
               if (own) this.noteRenderer.setStackEngine(own);
               this.noteRenderer.setDynamicsEngine(undefined);
               this.noteRenderer.setSiblingEngines(
-                systemLayout.staffLayouts
-                  .filter((s) => s !== sl && s.partIndex === sl.partIndex)
+                partStaves
+                  .filter((s) => s !== sl)
                   .flatMap((s) => {
                     const e = engineOf(s);
                     return e ? [{ y: s.y, engine: e }] : [];
@@ -732,27 +808,25 @@ export class ScoreRenderer {
       // The pedalling, one row per instrument under its lowest staff — never between the
       // hands of a keyboard part (Gould p. 187). Drawn after every staff's own marks so the
       // row can sit outside all of them.
-      for (const staffLayout of systemLayout.staffLayouts) {
-        const siblings = systemLayout.staffLayouts.filter(
-          (s) => s.partIndex === staffLayout.partIndex,
-        );
+      for (const staffLayout of visibleStaffLayouts) {
+        const siblings = stavesByPart.get(staffLayout.partIndex) ?? [];
         if (siblings[siblings.length - 1] !== staffLayout) continue;
 
         this.useStaffScale(staffLayout);
-        const engine = staffEngines.get(systemLayout.staffLayouts.indexOf(staffLayout));
+        const engine = engineOf(staffLayout);
         if (engine) this.noteRenderer.setStackEngine(engine);
         const aboveStaves = siblings.slice(0, -1);
         const aboveEngines = aboveStaves
-          .map((s) => staffEngines.get(systemLayout.staffLayouts.indexOf(s)))
+          .map((s) => engineOf(s))
           .filter((e): e is VerticalStackEngine => e !== undefined);
         this.noteRenderer.drawPedalRow(staffLayout, aboveStaves, aboveEngines);
       }
 
       // 3. The marks that belong to a bar rather than a note — words, tempo, rehearsal marks,
       // and harp pedal diagrams — once everything they have to clear is registered.
-      for (const staffLayout of systemLayout.staffLayouts) {
+      for (const staffLayout of visibleStaffLayouts) {
         this.useStaffScale(staffLayout);
-        const index = systemLayout.staffLayouts.indexOf(staffLayout);
+        const index = staffIndexMap.get(staffLayout) ?? 0;
         this.drawStaffHarpPedals(staffLayout, staffEngines.get(index));
         this.drawAboveStaffSystemMarks(staffLayout, index === 0, staffEngines.get(index), 0);
       }
@@ -766,15 +840,20 @@ export class ScoreRenderer {
         this.drawSystemBrace(score, systemLayout);
       }
 
+      const firstStaffVisible =
+        systemLayout.staffLayouts.length > 0 &&
+        (visibleStaffLayouts === systemLayout.staffLayouts ||
+          visibleStaffLayouts.includes(systemLayout.staffLayouts[0]));
+
       // Draw measure numbers if configured
-      if (this.config.showMeasureNumbers && systemLayout.staffLayouts.length > 0) {
+      if (this.config.showMeasureNumbers && firstStaffVisible) {
         this.renderMeasureNumbers(systemLayout.staffLayouts[0], staffEngines.get(0));
       }
 
       // The volta bracket is the outermost sign of all, so it goes after everything that
       // stacks inside it has claimed its space — the bar numbers included, which is why this
       // follows them rather than the note-level marks.
-      if (systemLayout.staffLayouts.length > 0) {
+      if (firstStaffVisible) {
         this.staffRenderer.drawSystemBarlineFermatas(
           systemLayout.staffLayouts[0],
           staffEngines.get(0),
@@ -799,7 +878,7 @@ export class ScoreRenderer {
         (isFirstSystemOfScore || namesOnLaterSystems(namedParts, this.config));
 
       if (showNames) {
-        this.drawPartNames(score, systemLayout, isFirstSystemOfScore);
+        this.drawPartNames(score, systemLayout, isFirstSystemOfScore, visiblePartSet);
       }
 
       if (this.config.systemDivider && sysIdx < page.systemLayouts.length - 1) {
@@ -1034,6 +1113,7 @@ export class ScoreRenderer {
     score: Score,
     systemLayout: StaffSystemLayout,
     isFirstSystem: boolean,
+    visibleParts?: Set<number>,
   ): void {
     this.ctx.save();
     // Scales with the staff. A fixed pixel size made instrument names shrink into the
@@ -1052,6 +1132,7 @@ export class ScoreRenderer {
     const partGroups = this.getPartGroups(systemLayout.staffLayouts);
 
     for (let pIdx = 0; pIdx < score.parts.length; pIdx++) {
+      if (visibleParts && !visibleParts.has(pIdx)) continue;
       const partStaffLayouts = partGroups.get(pIdx);
       if (!partStaffLayouts || partStaffLayouts.length === 0) continue;
 
@@ -1885,8 +1966,9 @@ export class ScoreRenderer {
   ): void {
     const ls = this.staffLs;
 
-    for (const measureLayout of staffLayout.measureLayouts) {
-      const isFirstMeasureInSystem = measureLayout === staffLayout.measureLayouts[0];
+    for (let layoutIndex = 0; layoutIndex < staffLayout.measureLayouts.length; layoutIndex++) {
+      const measureLayout = staffLayout.measureLayouts[layoutIndex];
+      const isFirstMeasureInSystem = layoutIndex === 0;
       const x = measureLayout.x + (isFirstMeasureInSystem ? initialXOffset : 0);
 
       // Each mark asks to go outside everything already standing over its own bar, then claims
@@ -1982,6 +2064,7 @@ export class ScoreRenderer {
           tempo.dotCount || 0,
           tempo.gradual,
           tempo.metricModulation,
+          tempo.hideMetronome,
         );
         const width =
           measured !== undefined ? measured + ls : Math.max(measureLayout.width, ls * 12);
@@ -2010,6 +2093,7 @@ export class ScoreRenderer {
             measureLayout.x + measureLayout.width,
             tempo.metricModulation,
             targetY,
+            tempo.hideMetronome,
           );
           const box = this.tempoBox(tempoX, top);
           engine?.registerOccupancy(box.left, box.right, box.top, box.bottom, 'tempo');
@@ -2237,8 +2321,9 @@ export class ScoreRenderer {
 
     let previousMeasure: Measure | undefined;
 
-    for (const measureLayout of staffLayout.measureLayouts) {
-      const isFirstMeasureInSystem = measureLayout === staffLayout.measureLayouts[0];
+    for (let layoutIndex = 0; layoutIndex < staffLayout.measureLayouts.length; layoutIndex++) {
+      const measureLayout = staffLayout.measureLayouts[layoutIndex];
+      const isFirstMeasureInSystem = layoutIndex === 0;
       // The clef the bar before ended in, which a change between its notes may have moved.
       if (previousMeasure) runningClef = previousMeasure.closingClef ?? runningClef;
       previousMeasure = measureLayout.measure;
@@ -2351,7 +2436,6 @@ export class ScoreRenderer {
         const count = measureLayout.measure.multiMeasureRestCount;
         let totalWidth = measureLayout.width;
         let elementsSpanned = 1;
-        const layoutIndex = staffLayout.measureLayouts.indexOf(measureLayout);
 
         for (let k = layoutIndex + 1; k < staffLayout.measureLayouts.length; k++) {
           const ml = staffLayout.measureLayouts[k];
@@ -2374,7 +2458,6 @@ export class ScoreRenderer {
         // are suppressed here rather than absent from the model.
         const bars = measureLayout.measure.measureRepeatCount;
         let totalWidth = measureLayout.width;
-        const layoutIndex = staffLayout.measureLayouts.indexOf(measureLayout);
 
         for (let k = layoutIndex + 1; k < staffLayout.measureLayouts.length; k++) {
           const ml = staffLayout.measureLayouts[k];
@@ -3495,6 +3578,9 @@ export class ScoreRenderer {
   }
 
   private crossStaffBeamGroups(systemLayout: StaffSystemLayout): Set<number> {
+    const cached = crossStaffBeamGroupsCache.get(systemLayout);
+    if (cached) return cached;
+
     const crossStaff = new Set<number>();
     const maxMeasures = Math.max(
       ...systemLayout.staffLayouts.map((sl) => sl.measureLayouts.length),
@@ -3521,6 +3607,7 @@ export class ScoreRenderer {
       }
     }
 
+    crossStaffBeamGroupsCache.set(systemLayout, crossStaff);
     return crossStaff;
   }
 

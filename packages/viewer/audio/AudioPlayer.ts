@@ -22,11 +22,19 @@ import { DrumKit, DrumVoice, GM_PERCUSSION, resolveDrumVoice } from './engine/Dr
 import { DrumSampleBank } from './engine/DrumSampleBank';
 import { RawSoundfont, SampleInstrument } from './engine/SampleInstrument';
 import { roomImpulseChannels } from './engine/roomImpulse';
-import { soundfontNameFor } from './engine/soundfontNames';
+import {
+  isOrchestralStringSection,
+  soundfontGainFor,
+  soundfontNameFor,
+} from './engine/soundfontNames';
 import { unlockRawAudioContextSync } from './iosAudioSession';
 import { buildPerformance } from './performance/buildPerformance';
 import { humanize } from './performance/humanize';
-import { InstrumentProfile, getInstrumentProfile } from './performance/instrumentProfiles';
+import {
+  InstrumentProfile,
+  getInstrumentProfile,
+  withSectionStringProfile,
+} from './performance/instrumentProfiles';
 import { mapAcrossTimings } from './performance/retime';
 import { Excitation, Performance, PerformanceNote } from './performance/types';
 
@@ -186,6 +194,8 @@ export class AudioPlayer {
   private customPartSettings: Set<number> = new Set();
   private partInstruments: Map<number, Instrument> = new Map();
   private sampleInstruments: Map<string, SampleInstrument> = new Map();
+  /** Decoded RawSoundfont banks shared across parts on this player's AudioContext. */
+  private rawSoundfonts: Map<string, Promise<RawSoundfont>> = new Map();
   private drumKits: Map<number, DrumKit> = new Map();
   private drumSamples: DrumSampleBank | null = null;
 
@@ -419,13 +429,13 @@ export class AudioPlayer {
         sendScale: 1.0,
       },
       orchestral: {
-        rt60Scale: 1.22,
-        dampDeltaHz: -150,
-        preDelaySec: 0.025,
-        highpassHz: 170,
-        earlySpanSec: 0.085,
-        bloomSec: 0.026,
-        sendScale: 1.05,
+        rt60Scale: 1.32,
+        dampDeltaHz: -200,
+        preDelaySec: 0.026,
+        highpassHz: 165,
+        earlySpanSec: 0.09,
+        bloomSec: 0.03,
+        sendScale: 1.22,
       },
       choral: {
         rt60Scale: 1.42,
@@ -652,11 +662,18 @@ export class AudioPlayer {
       this.applyReverbSpaceParams();
     }
 
-    // Scale master bus headroom by active part count so large orchestral tuttis preserve
-    // dynamic contrast between mp and fff instead of saturating the master limiter.
-    const partCount = Math.max(1, score.parts.length);
+    // Scale master bus headroom by active (non-empty) part count so large orchestral tuttis
+    // preserve dynamic contrast without crushing scores that carry silent/unused staves.
+    const activeParts = score.parts.filter((part) =>
+      part.staves.some((st) =>
+        st.measures.some((m) =>
+          m.voices.some((voice) => voice.some((ns) => !ns.isRest && ns.notes.length > 0)),
+        ),
+      ),
+    ).length;
+    const partCount = Math.max(1, activeParts || score.parts.length);
     this.ensembleHeadroomGain =
-      partCount <= 2 ? 1 : Math.max(0.32, 1 / Math.pow(partCount / 2, 0.34));
+      partCount <= 2 ? 1 : Math.max(0.45, 1 / Math.pow(partCount / 2, 0.28));
     this.ensureMasterChain();
     const masterGainParam = (this.masterBus as unknown as { gain?: { value: number } } | null)
       ?.gain;
@@ -754,12 +771,12 @@ export class AudioPlayer {
 
   // ------------------------------------------------------------------ samples
 
-  private getSoundfontInstrumentName(instrument: Instrument): string {
-    return soundfontNameFor(instrument.sound);
+  private getSoundfontInstrumentName(instrument: Instrument, section = false): string {
+    return soundfontNameFor(instrument.sound, { section });
   }
 
-  private getSampleKey(partIndex: number, instrument: Instrument): string {
-    const name = this.getSoundfontInstrumentName(instrument);
+  private getSampleKey(partIndex: number, instrument: Instrument, section = false): string {
+    const name = this.getSoundfontInstrumentName(instrument, section);
     return partIndex >= 0 ? `part-${partIndex}-${name}` : `preview-${name}`;
   }
 
@@ -845,18 +862,68 @@ export class AudioPlayer {
     await loadPromise;
   }
 
+  /**
+   * Acoustic section-size weighting in dB for orchestral ensembles.
+   *
+   * After per-soundfont loudness normalization puts every single instrument on an
+   * equal `mf` footing, a real symphony orchestra still has ~12-16 violins per
+   * section against 1 solo clarinet or flute chair. Applying this acoustic weight
+   * on the instrument's pre-fader gain keeps mixer faders at 100% unity while
+   * giving string sections natural symphonic presence over single wind chairs,
+   * and gently taming multi-chair stacks (e.g. 4 horns or 3 flutes playing unison).
+   */
+  private orchestralWeightDb(
+    instrument: Instrument,
+    section: boolean,
+    space: EnsembleSpace,
+    chairCount: number,
+  ): number {
+    if (space !== 'orchestral') return 0;
+
+    let db = 0;
+
+    if (section) {
+      if (instrument.sound === InstrumentPreset.Violin) db += 2.5;
+      else if (
+        instrument.sound === InstrumentPreset.Viola ||
+        instrument.sound === InstrumentPreset.Cello
+      ) {
+        db += 1.8;
+      }
+    } else if (instrument.sound === InstrumentPreset.DoubleBass) {
+      db += 1.0;
+    } else if (instrument.family === InstrumentFamily.Woodwind) {
+      db -= 1.5;
+    }
+
+    // Multiple identical solo wind/brass chairs (e.g. 3 flutes, 4 horns) stack
+    // acoustically; attenuate per chair slightly so unison stacks don't swamp strings.
+    if (!section && chairCount >= 3) {
+      db -= Math.min(2.0, (chairCount - 2) * 0.75);
+    }
+
+    return db;
+  }
+
   private async ensureSampleInstrument(
     partIndex: number,
     instrument: Instrument,
+    section = false,
+    space: EnsembleSpace = this.ensembleSpace,
+    chairCount = 1,
   ): Promise<SampleInstrument> {
-    const key = this.getSampleKey(partIndex, instrument);
+    const key = this.getSampleKey(partIndex, instrument, section);
     const existing = this.sampleInstruments.get(key);
     if (existing) return existing;
 
     this.ensureMasterReverb();
-    const profile = getInstrumentProfile(instrument);
+    const baseProfile = getInstrumentProfile(instrument);
+    const profile = section ? withSectionStringProfile(baseProfile, instrument.sound) : baseProfile;
     const ac = Tone.getContext().rawContext as unknown as AudioContext;
     const destGain = ac.createGain();
+    const instrumentName = this.getSoundfontInstrumentName(instrument, section);
+    const weightDb = this.orchestralWeightDb(instrument, section, space, chairCount);
+    destGain.gain.value = soundfontGainFor(instrumentName) * Math.pow(10, weightDb / 20);
 
     // Route the instrument into its part's channel so volume, mute and pan apply
     // to sampled playback exactly as they do to the synth.
@@ -866,41 +933,84 @@ export class AudioPlayer {
       destGain.connect(ac.destination);
     }
 
-    const instrumentName = this.getSoundfontInstrumentName(instrument);
-    const nameToUrl = (name: string) => this.soundfontUrl(name);
-    await this.preloadSoundfontAsset(nameToUrl(instrumentName));
-
-    let decodeTimeoutId: ReturnType<typeof setTimeout> | undefined;
-    const raw = (await Promise.race([
-      Soundfont.instrument(ac, instrumentName as Parameters<typeof Soundfont.instrument>[1], {
-        soundfont: 'FluidR3_GM',
-        format: 'mp3',
-        destination: destGain,
-        nameToUrl,
-      }),
-      new Promise<never>((_, reject) => {
-        decodeTimeoutId = setTimeout(
-          () => reject(new Error(`Soundfont load timed out: ${instrumentName}`)),
-          8000,
-        );
-      }),
-    ]).finally(() => {
-      if (decodeTimeoutId !== undefined) clearTimeout(decodeTimeoutId);
-    })) as unknown as RawSoundfont;
+    const raw = await this.loadRawSoundfont(ac, instrumentName);
 
     const wrapped = new SampleInstrument(raw, ac, destGain, profile);
     this.sampleInstruments.set(key, wrapped);
     return wrapped;
   }
 
+  /**
+   * Loads and decodes a soundfont bank once per AudioPlayer (AudioContext) and
+   * shares it across all parts that use the same GM patch. Each part's
+   * `SampleInstrument` rewires every note node to its own part channel gain, so
+   * a 39-part orchestra decodes ~11 unique banks instead of 39 copies.
+   */
+  private loadRawSoundfont(ac: AudioContext, instrumentName: string): Promise<RawSoundfont> {
+    const cacheKey = `${AudioPlayer.soundfontBase}::${instrumentName}`;
+    const existing = this.rawSoundfonts.get(cacheKey);
+    if (existing) return existing;
+
+    const nameToUrl = (name: string) => this.soundfontUrl(name);
+    const loadPromise = (async () => {
+      await this.preloadSoundfontAsset(nameToUrl(instrumentName));
+
+      let decodeTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      return (await Promise.race([
+        Soundfont.instrument(ac, instrumentName as Parameters<typeof Soundfont.instrument>[1], {
+          soundfont: 'FluidR3_GM',
+          format: 'mp3',
+          destination: ac.destination,
+          nameToUrl,
+        }),
+        new Promise<never>((_, reject) => {
+          decodeTimeoutId = setTimeout(
+            () => reject(new Error(`Soundfont load timed out: ${instrumentName}`)),
+            20000,
+          );
+        }),
+      ]).finally(() => {
+        if (decodeTimeoutId !== undefined) clearTimeout(decodeTimeoutId);
+      })) as unknown as RawSoundfont;
+    })().catch((err) => {
+      this.rawSoundfonts.delete(cacheKey);
+      throw err;
+    });
+
+    this.rawSoundfonts.set(cacheKey, loadPromise);
+    return loadPromise;
+  }
+
   private async preloadSampleInstruments(score: Score): Promise<void> {
-    await Promise.all(
-      score.parts.map((part, partIndex) => {
+    const space = inferEnsembleSpace(score);
+    const chairCounts = new Map<string, number>();
+
+    score.parts.forEach((part) => {
+      const inst = part.instrument || PRESET_INSTRUMENTS['piano'];
+      const key = inst.sound || inst.family || 'default';
+      chairCounts.set(key, (chairCounts.get(key) ?? 0) + 1);
+    });
+
+    const jobs = score.parts
+      .map((part, partIndex) => {
         const instrument = part.instrument || PRESET_INSTRUMENTS['piano'];
-        if (this.isPercussionInstrument(instrument)) return Promise.resolve();
-        return this.ensureSampleInstrument(partIndex, instrument);
-      }),
-    );
+        if (this.isPercussionInstrument(instrument)) return null;
+        const section = isOrchestralStringSection(instrument.sound, part.name, space);
+        const key = instrument.sound || instrument.family || 'default';
+        const chairCount = chairCounts.get(key) ?? 1;
+        return this.ensureSampleInstrument(partIndex, instrument, section, space, chairCount);
+      })
+      .filter((job): job is Promise<SampleInstrument> => job !== null);
+
+    if (jobs.length === 0) return;
+
+    const results = await Promise.allSettled(jobs);
+    const succeeded = results.filter((r) => r.status === 'fulfilled').length;
+
+    if (succeeded === 0) {
+      const firstErr = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      throw firstErr?.reason ?? new Error('All soundfont loads failed');
+    }
   }
 
   private getDrumKit(partIndex: number, profile: InstrumentProfile): DrumKit {
@@ -1333,9 +1443,15 @@ export class AudioPlayer {
         return;
       }
 
+      const isSection = isOrchestralStringSection(
+        instrument.sound,
+        score.parts[partIndex]?.name,
+        this.ensembleSpace,
+      );
       const sampler =
         this.playbackEngine === 'samples'
-          ? (this.sampleInstruments.get(this.getSampleKey(partIndex, instrument)) ?? null)
+          ? (this.sampleInstruments.get(this.getSampleKey(partIndex, instrument, isSection)) ??
+            null)
           : null;
 
       let synth: AnyPolySynth | null = null;

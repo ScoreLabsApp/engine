@@ -2233,5 +2233,28 @@ describe('a score with no metronome mark', () => {
       expect(measure.tempo?.bpm).toBe(120);
       expect(measure.systemText).toBe('1st time only');
     });
+
+    it('prefers an explicit instrument name over a conflicting same-family MIDI program', () => {
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1">
+      <part-name>Clarinetto I in A</part-name>
+      <score-instrument id="P1-I1"><instrument-name>A Clarinet</instrument-name></score-instrument>
+      <midi-instrument id="P1-I1"><midi-program>23</midi-program></midi-instrument>
+    </score-part>
+    <score-part id="P2">
+      <part-name>Clarinetto Basso</part-name>
+      <score-instrument id="P2-I1"><instrument-name>Bass Clarinet</instrument-name></score-instrument>
+      <midi-instrument id="P2-I1"><midi-program>27</midi-program></midi-instrument>
+    </score-part>
+  </part-list>
+  <part id="P1"><measure number="1"><note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure></part>
+  <part id="P2"><measure number="1"><note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><type>whole</type></note></measure></part>
+</score-partwise>`;
+      const score = parser.parse(xml);
+      expect(score.parts[0].instrument?.sound).toBe('clarinet');
+      expect(score.parts[1].instrument?.sound).toBe('bass-clarinet');
+    });
   });
 });

@@ -17,6 +17,7 @@ import {
   HarmonicType,
   Language,
   ReverbLevel,
+  StemDirection,
   ViewMode,
   defaultFretboardDiagramForChord,
 } from '../../models/types';
@@ -508,9 +509,73 @@ export function useScoreToolbarProps({
     onShortcuts: () => setIsShortcutsDialogOpen(true),
     isInsertMode: toolState.isInsertMode,
     onToggleInsertMode: (isInsert: boolean) => {
-      setToolState((prev) => ({ ...prev, isInsertMode: isInsert }));
+      setToolState((prev) => ({
+        ...prev,
+        isInsertMode: isInsert,
+        isRepitchMode: isInsert ? false : prev.isRepitchMode,
+      }));
       if (onToggleInsertMode) {
         onToggleInsertMode(isInsert);
+      }
+    },
+    isRepitchMode: toolState.isRepitchMode,
+    onToggleRepitchMode: (isRepitch: boolean) => {
+      setToolState((prev) => ({
+        ...prev,
+        isRepitchMode: isRepitch,
+        isInsertMode: isRepitch ? false : prev.isInsertMode,
+      }));
+    },
+    onFlipDirection: () => {
+      if (!onUpdateScore) return;
+      if (selectedMarking?.kind === 'slur') {
+        const slurNum = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 1;
+        onUpdateScore(
+          updateNoteInScore(score, selectedMarking.start, (n) => {
+            const slurs = n.slurs?.length ? n.slurs : n.slur ? [n.slur] : [];
+            return n.withSlurs(
+              slurs.map((s) =>
+                (s.number ?? 1) === slurNum && s.placement === 'start'
+                  ? { ...s, direction: s.direction === 'down' ? 'up' : 'down' }
+                  : s,
+              ),
+            );
+          }),
+        );
+        return;
+      }
+      if (selectedMarking?.kind === 'tie') {
+        const tieIdx = typeof selectedMarking.detail === 'number' ? selectedMarking.detail : 0;
+        onUpdateScore(
+          updateNoteInScore(score, { ...selectedMarking.start, pitchIndex: tieIdx }, (n) => {
+            const target = n.notes[tieIdx] ?? n.notes[0];
+            if (!target) return n;
+            const currentDir = target.tieSpans?.find((t) => t.placement === 'start')?.direction;
+            const nextDir: 'up' | 'down' = currentDir === 'down' ? 'up' : 'down';
+            const updatedNotes = n.notes.map((note, idx) =>
+              idx === tieIdx ? note.withTieDirection(nextDir) : note,
+            );
+            return new NoteSet(updatedNotes);
+          }),
+        );
+        return;
+      }
+      if (selection.length > 0) {
+        applyBulkUpdate((currScore, sel) =>
+          updateNoteInScore(currScore, sel, (n) => {
+            if (n.isRest) return n;
+            const current = n.stemDirection;
+            let next: StemDirection;
+
+            if (current === StemDirection.Up) next = StemDirection.Down;
+            else if (current === StemDirection.Down) next = StemDirection.Up;
+            else {
+              const midi = n.notes[0]?.pitch?.midiNumber ?? 71;
+              next = midi >= 71 ? StemDirection.Up : StemDirection.Down;
+            }
+            return n.withStemDirection(next);
+          }),
+        );
       }
     },
     selectedDuration: toolState.duration,
@@ -999,7 +1064,11 @@ export function useScoreToolbarProps({
     onPickupChange: (val: boolean) => {
       if (!onUpdateScore) return;
       const measureIndex = selection.length > 0 ? selection[0].measureIndex : 0;
-      onUpdateScore(score.withMeasureMetadata(measureIndex, { isPickup: val }));
+      const ts = score.getTimeSignatureAt(measureIndex);
+      const unitQuarters = 4 / ts.beatType;
+      const barQuarters = (ts.beats * 4) / ts.beatType;
+      const defaultPickup = unitQuarters < barQuarters - 0.001 ? unitQuarters : barQuarters / 2;
+      onUpdateScore(score.withPickupMeasure(measureIndex, val, val ? defaultPickup : undefined));
     },
     onAddTempo: () => {
       setTempoDialogTarget(

@@ -107,7 +107,6 @@ import {
 } from './utils/offlineCache';
 import { keepIfShallowEqual } from './utils/sameState';
 import { resolveSourcePdfUrl } from './utils/sourcePdfUrl';
-import { isUserPremium } from './utils/tier';
 import { viewDisplayName } from './utils/viewNames';
 
 const AboutDialog = lazy(() =>
@@ -512,11 +511,7 @@ export default function App() {
   const [sourcePdfUrl, setSourcePdfUrl] = useState<string | null>(() => resolveSourcePdfUrl());
   const [showSourcePdf, setShowSourcePdf] = useState(() => {
     const params = new URLSearchParams(window.location.search);
-
-    if (params.get('showPdf') === 'false' || params.get('hidePdf') === 'true') {
-      return false;
-    }
-    return !!resolveSourcePdfUrl();
+    return params.get('showPdf') === 'true' && !!resolveSourcePdfUrl();
   });
   const [isImportedPDF, setIsImportedPDF] = useState<boolean>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -576,7 +571,7 @@ export default function App() {
       setIsImportedPDF(true);
       const params = new URLSearchParams(window.location.search);
 
-      if (params.get('showPdf') !== 'false' && params.get('hidePdf') !== 'true') {
+      if (params.get('showPdf') === 'true') {
         setShowSourcePdf(true);
       }
     };
@@ -603,7 +598,6 @@ export default function App() {
     () => !isEmbedded() || readLegacyUrlAuth() !== null,
   );
 
-  const saveToken = embedAuth?.tierToken ?? null;
   /** The API session: that token, or the API's own cookie on ScoreLabs' sites. */
   const session = apiSessionOf(embedAuth);
   /**
@@ -629,16 +623,10 @@ export default function App() {
 
   // Derived rather than frozen at init: credentials can land after first paint, and a premium
   // user must not be left on the free-tier PDF watermark and palette because of that race.
-  const userTier = useMemo<'free' | 'premium'>(() => {
-    if (!embedAuth?.tierToken) return 'free';
-
-    return isUserPremium({
-      accessToken: embedAuth.tierToken,
-      uuid: embedAuth.userId ?? undefined,
-    })
-      ? 'premium'
-      : 'free';
-  }, [embedAuth]);
+  const userTier = useMemo<'free' | 'premium'>(
+    () => (embedAuth?.userTier === 'premium' ? 'premium' : 'free'),
+    [embedAuth],
+  );
   const isScoreLabs = useMemo(() => {
     const host = window.location.hostname;
     return (
@@ -980,7 +968,7 @@ export default function App() {
     const onMessage = (event: MessageEvent) => {
       if (!isTrustedAuthMessage(event)) return;
       const {
-        tierToken,
+        userTier: rawTier,
         jwtToken: jwt,
         cookieSession,
         userId,
@@ -988,7 +976,7 @@ export default function App() {
         apiUrl,
       } = event.data;
       settle({
-        tierToken: typeof tierToken === 'string' ? tierToken : null,
+        userTier: rawTier === 'premium' || rawTier === 'school' ? 'premium' : 'free',
         jwtToken: typeof jwt === 'string' ? jwt : null,
         cookieSession: cookieSession === true,
         userId: typeof userId === 'string' ? userId : null,
@@ -1121,8 +1109,7 @@ export default function App() {
           if (data && data.pdf) {
             setSourcePdfUrl(data.pdf);
             const params = new URLSearchParams(window.location.search);
-            const queryShowPdf =
-              params.get('showPdf') === 'false' || params.get('hidePdf') === 'true' ? false : true;
+            const queryShowPdf = params.get('showPdf') === 'true';
             const shouldShow =
               newScore.showOriginalPdf !== undefined ? newScore.showOriginalPdf : queryShowPdf;
             setShowSourcePdf(shouldShow);
@@ -2909,7 +2896,7 @@ export default function App() {
         );
       }
     },
-    [score, scoreId, saveToken, mixedInstrumentSettings, layoutConfig, activeViewId, viewMode],
+    [score, scoreId, mixedInstrumentSettings, layoutConfig, activeViewId, viewMode],
   );
 
   // Track online/offline connectivity and automatically flush queued offline saves on reconnect.

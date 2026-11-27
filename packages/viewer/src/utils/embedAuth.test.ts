@@ -10,7 +10,7 @@ import {
 /** Build a MessageEvent-alike; jsdom won't let us set `source`/`origin` directly. */
 function authMessage(overrides: Partial<{ type: string; origin: string; source: unknown }> = {}) {
   return {
-    data: { type: overrides.type ?? VIEWER_AUTH, jwtToken: 'jwt', tierToken: 'tier' },
+    data: { type: overrides.type ?? VIEWER_AUTH, jwtToken: 'jwt', userTier: 'premium' },
     origin: overrides.origin ?? 'https://scorelabs.app',
     source: 'source' in overrides ? overrides.source : window.parent,
   } as unknown as MessageEvent;
@@ -142,9 +142,9 @@ describe('embedAuth', () => {
     });
 
     it('still honours the deprecated params for third-party embedders', () => {
-      const auth = readLegacyUrlAuth('?accessToken=tier&jwtToken=jwt&userId=u1&isAdmin=true');
+      const auth = readLegacyUrlAuth('?userTier=premium&jwtToken=jwt&userId=u1&isAdmin=true');
       expect(auth).toEqual({
-        tierToken: 'tier',
+        userTier: 'premium',
         jwtToken: 'jwt',
         userId: 'u1',
         isAdmin: true,
@@ -152,12 +152,12 @@ describe('embedAuth', () => {
       });
     });
 
-    it('prefers the clearer tierToken alias over accessToken', () => {
-      expect(readLegacyUrlAuth('?tierToken=new&accessToken=old')?.tierToken).toBe('new');
+    it('maps school userTier to premium', () => {
+      expect(readLegacyUrlAuth('?userTier=school')?.userTier).toBe('premium');
     });
 
     it('carries the embedder API url when a third-party embed passes one', () => {
-      expect(readLegacyUrlAuth('?tierToken=t&apiUrl=https://example.test/api')?.apiUrl).toBe(
+      expect(readLegacyUrlAuth('?jwtToken=t&apiUrl=https://example.test/api')?.apiUrl).toBe(
         'https://example.test/api',
       );
     });

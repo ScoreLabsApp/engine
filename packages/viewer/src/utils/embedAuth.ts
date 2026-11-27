@@ -11,8 +11,8 @@
  */
 
 export interface EmbedAuth {
-  /** Obfuscated tier token — feeds `isUserPremium`. NOT the JWT, despite the legacy name. */
-  tierToken: string | null;
+  /** Subscription tier supplied by the trusted embedder (`'free'` or `'premium'`). */
+  userTier?: 'free' | 'premium';
   /**
    * Real JWT, used as the Authorization bearer for ScoreLabs API calls. Null on ScoreLabs' own
    * sites, where the session is a cookie (`cookieSession`).
@@ -138,10 +138,16 @@ export function isScoreLabsOrigin(origin: string | null | undefined): boolean {
  */
 export function readLegacyUrlAuth(search: string = window.location.search): EmbedAuth | null {
   const params = new URLSearchParams(search);
-  const tierToken = params.get('tierToken') ?? params.get('accessToken');
   const jwtToken = params.get('jwtToken');
+  const rawTier = params.get('userTier');
+  const userTier: 'free' | 'premium' | undefined =
+    rawTier === 'premium' || rawTier === 'school'
+      ? 'premium'
+      : rawTier === 'free'
+        ? 'free'
+        : undefined;
 
-  if (!tierToken && !jwtToken) return null;
+  if (!jwtToken && !userTier) return null;
 
   if (import.meta.env?.DEV) {
     console.warn(
@@ -151,7 +157,7 @@ export function readLegacyUrlAuth(search: string = window.location.search): Embe
   }
 
   return {
-    tierToken,
+    userTier,
     jwtToken,
     userId: params.get('userId'),
     isAdmin: params.get('isAdmin') === 'true',

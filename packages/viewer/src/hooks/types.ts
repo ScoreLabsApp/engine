@@ -74,7 +74,7 @@ export interface ToolState {
   isInsertMode: boolean;
   isRepitchMode: boolean;
 }
-export type { UserTier } from '@scorelabs/core';
+export type UserTier = 'free' | 'premium' | 'school';
 
 export interface UserData {
   accessToken?: string;

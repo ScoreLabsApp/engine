@@ -1,0 +1,302 @@
+{
+ "title": "Wood Blocks",
+ "composer": "",
+ "arranger": "",
+ "hasCoverPage": false,
+ "date": "",
+ "timeSignature": {
+  "beats": 4,
+  "beatType": 4
+ },
+ "keySignature": {
+  "fifths": 0
+ },
+ "parts": [
+  {
+   "name": "Wood Block",
+   "staves": [
+    {
+     "clef": "percussion",
+     "measures": [
+      {
+       "uuid": "22ba0e46-666d-4cd0-9e4a-18d83df901b8",
+       "voices": [
+        [
+         {
+          "notes": [
+           {
+            "duration": "quarter",
+            "pitch": {
+             "midiNumber": 72,
+             "step": 0,
+             "alter": 0,
+             "octave": 5
+            },
+            "unpitched": 76
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "quarter",
+            "pitch": {
+             "midiNumber": 69,
+             "step": 5,
+             "alter": 0,
+             "octave": 4
+            },
+            "unpitched": 77
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "quarter",
+            "pitch": {
+             "midiNumber": 69,
+             "step": 5,
+             "alter": 0,
+             "octave": 4
+            },
+            "unpitched": 77
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "quarter",
+            "pitch": {
+             "midiNumber": 72,
+             "step": 0,
+             "alter": 0,
+             "octave": 5
+            },
+            "unpitched": 76
+           }
+          ]
+         }
+        ]
+       ],
+       "repeats": [],
+       "roadmapDirections": [],
+       "barlineStyle": "regular"
+      },
+      {
+       "uuid": "e34b45b5-56be-44d6-99d7-f782216f7330",
+       "voices": [
+        [
+         {
+          "notes": [
+           {
+            "duration": "eighth",
+            "pitch": {
+             "midiNumber": 72,
+             "step": 0,
+             "alter": 0,
+             "octave": 5
+            },
+            "beamGroup": 5969832106264706,
+            "unpitched": 76
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "eighth",
+            "pitch": {
+             "midiNumber": 72,
+             "step": 0,
+             "alter": 0,
+             "octave": 5
+            },
+            "beamGroup": 5969832106264706,
+            "unpitched": 76
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "eighth",
+            "pitch": {
+             "midiNumber": 69,
+             "step": 5,
+             "alter": 0,
+             "octave": 4
+            },
+            "beamGroup": 5969832106264706,
+            "unpitched": 77
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "eighth",
+            "pitch": {
+             "midiNumber": 69,
+             "step": 5,
+             "alter": 0,
+             "octave": 4
+            },
+            "beamGroup": 5969832106264706,
+            "unpitched": 77
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "eighth",
+            "pitch": {
+             "midiNumber": 72,
+             "step": 0,
+             "alter": 0,
+             "octave": 5
+            },
+            "beamGroup": 2651046435358447,
+            "unpitched": 76
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "eighth",
+            "pitch": {
+             "midiNumber": 69,
+             "step": 5,
+             "alter": 0,
+             "octave": 4
+            },
+            "beamGroup": 2651046435358447,
+            "unpitched": 77
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "quarter",
+            "isRest": true
+           }
+          ]
+         }
+        ]
+       ],
+       "repeats": [],
+       "roadmapDirections": [],
+       "barlineStyle": "regular"
+      },
+      {
+       "uuid": "636512fb-bfc2-4f92-9efa-d1a525e4b42f",
+       "voices": [
+        [
+         {
+          "notes": [
+           {
+            "duration": "half",
+            "pitch": {
+             "midiNumber": 72,
+             "step": 0,
+             "alter": 0,
+             "octave": 5
+            },
+            "unpitched": 76
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "half",
+            "isRest": true
+           }
+          ]
+         }
+        ]
+       ],
+       "repeats": [],
+       "roadmapDirections": [],
+       "barlineStyle": "regular"
+      },
+      {
+       "uuid": "e36a04d7-e1fe-40e0-bfa3-5765403388c7",
+       "voices": [
+        [
+         {
+          "notes": [
+           {
+            "duration": "whole",
+            "isRest": true
+           }
+          ]
+         }
+        ]
+       ],
+       "repeats": [],
+       "roadmapDirections": [],
+       "barlineStyle": "regular"
+      }
+     ],
+     "lineCount": 2,
+     "id": "9022aebe-7948-4197-9883-69bf3a6751fe"
+    }
+   ],
+   "abbreviation": "W.B.",
+   "instrument": {
+    "key": "wood-block",
+    "name": "Wood Block",
+    "shortName": "W.B.",
+    "midiProgram": 118,
+    "sound": "wood-block",
+    "family": "percussion",
+    "transposition": 0,
+    "staffCount": 1,
+    "preferredClefs": [
+     "percussion"
+    ],
+    "lineCount": 2
+   },
+   "id": "17415370-e3b3-40f7-b865-4e0b6bf6cc1b",
+   "percussionMap": [
+    {
+     "staffPosition": 72,
+     "unpitched": 76
+    },
+    {
+     "staffPosition": 69,
+     "unpitched": 77
+    }
+   ],
+   "nameVisible": true
+  }
+ ],
+ "bpm": 120,
+ "tempoDuration": "quarter",
+ "copyright": "",
+ "lyricist": "",
+ "swing": false,
+ "subtitle": "",
+ "genre": "unknown",
+ "tempoText": "",
+ "tempoDotCount": 0,
+ "layout": {},
+ "measureMetadata": [
+  {
+   "repeats": [],
+   "isPickup": false,
+   "systemBreak": false,
+   "pageBreak": false,
+   "timeSignature": {
+    "beats": 4,
+    "beatType": 4
+   }
+  }
+ ],
+ "dedication": ""
+}

@@ -1,0 +1,282 @@
+{
+  "title": "Lyrics Test",
+  "parts": [
+    {
+      "name": "Singer",
+      "staves": [
+        {
+          "clef": "treble",
+          "measures": [
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "lyrics": ["One"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 1,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 62
+                      },
+                      "lyrics": ["word"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "lyrics": ["per"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 3,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 65
+                      },
+                      "lyrics": ["note"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "lyrics": [
+                        {
+                          "text": "ma",
+                          "syllabic": "begin"
+                        }
+                      ]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 3,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 65
+                      },
+                      "lyrics": [
+                        {
+                          "text": "ny",
+                          "syllabic": "end"
+                        }
+                      ]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "lyrics": [
+                        {
+                          "text": "syl",
+                          "syllabic": "begin"
+                        }
+                      ]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 1,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 62
+                      },
+                      "lyrics": [
+                        {
+                          "text": "la",
+                          "syllabic": "middle"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "lyrics": [
+                        {
+                          "text": "bles",
+                          "syllabic": "end"
+                        }
+                      ]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 1,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 62
+                      }
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      }
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 3,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 65
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "half",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "lyrics": [
+                        {
+                          "text": "Amen",
+                          "isExtension": true
+                        }
+                      ]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 5,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 69
+                      }
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 3,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 65
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "lyrics": ["Verse 1", "Verse 2"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 1,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 62
+                      },
+                      "lyrics": ["is", "is"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "lyrics": ["here", "there"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "instrument": {
+        "name": "Piano",
+        "mainPitch": 0,
+        "midiProgram": 0,
+        "volume": 0.8
+      }
+    }
+  ],
+  "timeSignature": {
+    "beats": 4,
+    "beatType": 4
+  },
+  "keySignature": {
+    "fifths": 0
+  }
+}

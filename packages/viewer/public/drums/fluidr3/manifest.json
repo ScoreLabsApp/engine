@@ -1,0 +1,613 @@
+{
+  "kick-tight": [
+    {
+      "file": "kick-tight-v40.ogg"
+    },
+    {
+      "file": "kick-tight-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "kick-tight-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "kick": [
+    {
+      "file": "kick-v40.ogg"
+    },
+    {
+      "file": "kick-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "kick-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "side-stick": [
+    {
+      "file": "side-stick-v40.ogg"
+    },
+    {
+      "file": "side-stick-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "side-stick-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "snare": [
+    {
+      "file": "snare-v40.ogg"
+    },
+    {
+      "file": "snare-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "snare-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "hand-clap": [
+    {
+      "file": "hand-clap-v40.ogg"
+    },
+    {
+      "file": "hand-clap-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "hand-clap-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "snare-electric": [
+    {
+      "file": "snare-electric-v40.ogg"
+    },
+    {
+      "file": "snare-electric-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "snare-electric-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "floor-tom-low": [
+    {
+      "file": "floor-tom-low-v40.ogg"
+    },
+    {
+      "file": "floor-tom-low-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "floor-tom-low-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "hihat-closed": [
+    {
+      "file": "hihat-closed-v40.ogg"
+    },
+    {
+      "file": "hihat-closed-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "hihat-closed-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "floor-tom-high": [
+    {
+      "file": "floor-tom-high-v40.ogg"
+    },
+    {
+      "file": "floor-tom-high-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "floor-tom-high-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "hihat-pedal": [
+    {
+      "file": "hihat-pedal-v40.ogg"
+    },
+    {
+      "file": "hihat-pedal-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "hihat-pedal-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "tom-low": [
+    {
+      "file": "tom-low-v40.ogg"
+    },
+    {
+      "file": "tom-low-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "tom-low-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "hihat-open": [
+    {
+      "file": "hihat-open-v40.ogg"
+    },
+    {
+      "file": "hihat-open-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "hihat-open-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "tom-mid": [
+    {
+      "file": "tom-mid-v40.ogg"
+    },
+    {
+      "file": "tom-mid-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "tom-mid-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "tom-high": [
+    {
+      "file": "tom-high-v40.ogg"
+    },
+    {
+      "file": "tom-high-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "tom-high-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "crash": [
+    {
+      "file": "crash-v40.ogg"
+    },
+    {
+      "file": "crash-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "crash-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "tom-highest": [
+    {
+      "file": "tom-highest-v40.ogg"
+    },
+    {
+      "file": "tom-highest-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "tom-highest-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "ride": [
+    {
+      "file": "ride-v40.ogg"
+    },
+    {
+      "file": "ride-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "ride-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "chinese-cymbal": [
+    {
+      "file": "chinese-cymbal-v40.ogg"
+    },
+    {
+      "file": "chinese-cymbal-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "chinese-cymbal-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "ride-bell": [
+    {
+      "file": "ride-bell-v40.ogg"
+    },
+    {
+      "file": "ride-bell-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "ride-bell-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "tambourine": [
+    {
+      "file": "tambourine-v40.ogg"
+    },
+    {
+      "file": "tambourine-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "tambourine-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "splash": [
+    {
+      "file": "splash-v40.ogg"
+    },
+    {
+      "file": "splash-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "splash-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "cowbell": [
+    {
+      "file": "cowbell-v40.ogg"
+    },
+    {
+      "file": "cowbell-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "cowbell-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "crash-2": [
+    {
+      "file": "crash-2-v40.ogg"
+    },
+    {
+      "file": "crash-2-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "crash-2-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "vibraslap": [
+    {
+      "file": "vibraslap-v40.ogg"
+    },
+    {
+      "file": "vibraslap-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "vibraslap-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "ride-2": [
+    {
+      "file": "ride-2-v40.ogg"
+    },
+    {
+      "file": "ride-2-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "ride-2-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "bongo-high": [
+    {
+      "file": "bongo-high-v40.ogg"
+    },
+    {
+      "file": "bongo-high-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "bongo-high-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "bongo-low": [
+    {
+      "file": "bongo-low-v40.ogg"
+    },
+    {
+      "file": "bongo-low-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "bongo-low-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "conga-muted": [
+    {
+      "file": "conga-muted-v40.ogg"
+    },
+    {
+      "file": "conga-muted-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "conga-muted-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "conga-open": [
+    {
+      "file": "conga-open-v40.ogg"
+    },
+    {
+      "file": "conga-open-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "conga-open-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "conga-low": [
+    {
+      "file": "conga-low-v40.ogg"
+    },
+    {
+      "file": "conga-low-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "conga-low-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "timbale-high": [
+    {
+      "file": "timbale-high-v40.ogg"
+    },
+    {
+      "file": "timbale-high-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "timbale-high-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "timbale-low": [
+    {
+      "file": "timbale-low-v40.ogg"
+    },
+    {
+      "file": "timbale-low-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "timbale-low-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "agogo-high": [
+    {
+      "file": "agogo-high-v40.ogg"
+    },
+    {
+      "file": "agogo-high-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "agogo-high-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "agogo-low": [
+    {
+      "file": "agogo-low-v40.ogg"
+    },
+    {
+      "file": "agogo-low-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "agogo-low-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "cabasa": [
+    {
+      "file": "cabasa-v40.ogg"
+    },
+    {
+      "file": "cabasa-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "cabasa-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "maracas": [
+    {
+      "file": "maracas-v40.ogg"
+    },
+    {
+      "file": "maracas-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "maracas-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "whistle-short": [
+    {
+      "file": "whistle-short-v40.ogg"
+    },
+    {
+      "file": "whistle-short-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "whistle-short-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "whistle-long": [
+    {
+      "file": "whistle-long-v40.ogg"
+    },
+    {
+      "file": "whistle-long-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "whistle-long-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "guiro-short": [
+    {
+      "file": "guiro-short-v40.ogg"
+    },
+    {
+      "file": "guiro-short-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "guiro-short-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "guiro-long": [
+    {
+      "file": "guiro-long-v40.ogg"
+    },
+    {
+      "file": "guiro-long-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "guiro-long-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "claves": [
+    {
+      "file": "claves-v40.ogg"
+    },
+    {
+      "file": "claves-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "claves-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "wood-block-high": [
+    {
+      "file": "wood-block-high-v40.ogg"
+    },
+    {
+      "file": "wood-block-high-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "wood-block-high-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "wood-block-low": [
+    {
+      "file": "wood-block-low-v40.ogg"
+    },
+    {
+      "file": "wood-block-low-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "wood-block-low-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "cuica-muted": [
+    {
+      "file": "cuica-muted-v40.ogg"
+    },
+    {
+      "file": "cuica-muted-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "cuica-muted-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "cuica-open": [
+    {
+      "file": "cuica-open-v40.ogg"
+    },
+    {
+      "file": "cuica-open-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "cuica-open-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "triangle-muted": [
+    {
+      "file": "triangle-muted-v40.ogg"
+    },
+    {
+      "file": "triangle-muted-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "triangle-muted-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ],
+  "triangle-open": [
+    {
+      "file": "triangle-open-v40.ogg"
+    },
+    {
+      "file": "triangle-open-v80.ogg",
+      "minVelocity": 0.333
+    },
+    {
+      "file": "triangle-open-v120.ogg",
+      "minVelocity": 0.667
+    }
+  ]
+}

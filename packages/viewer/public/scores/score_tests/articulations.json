@@ -1,0 +1,844 @@
+{
+  "title": "Articulations Test",
+  "parts": [
+    {
+      "name": "Piano",
+      "staves": [
+        {
+          "clef": "treble",
+          "measures": [
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "articulations": ["staccato"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 6,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 71
+                      },
+                      "articulations": ["staccato"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["staccato"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["staccato"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "articulations": ["accent"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 6,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 71
+                      },
+                      "articulations": ["accent"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["accent"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["accent"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "articulations": ["tenuto"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 6,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 71
+                      },
+                      "articulations": ["tenuto"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["tenuto"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["tenuto"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "articulations": ["marcato"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 6,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 71
+                      },
+                      "articulations": ["marcato"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["marcato"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["marcato"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "articulations": ["fermata"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 6,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 71
+                      },
+                      "articulations": ["fermata"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["fermata"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["fermata"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "articulations": ["staccatissimo"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 6,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 71
+                      },
+                      "articulations": ["staccatissimo"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["staccatissimo"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["staccatissimo"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "articulations": ["caesura"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 6,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 71
+                      },
+                      "articulations": ["caesura"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["caesura"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["caesura"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "articulations": ["breath-mark"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 6,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 71
+                      },
+                      "articulations": ["breath-mark"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["breath-mark"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["breath-mark"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "ornament": "trill"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "ornament": "trill"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "ornament": "trill"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 6,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 71
+                      },
+                      "ornament": "trill"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "ornament": "mordent"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "ornament": "mordent"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "ornament": "mordent"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 6,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 71
+                      },
+                      "ornament": "mordent"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "ornament": "turn"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "ornament": "turn"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "ornament": "turn"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 6,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 71
+                      },
+                      "ornament": "turn"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "bowing": "down-bow"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 1,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 62
+                      },
+                      "bowing": "down-bow"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "bowing": "down-bow"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 3,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 65
+                      },
+                      "bowing": "down-bow"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      },
+                      "bowing": "up-bow"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 1,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 62
+                      },
+                      "bowing": "up-bow"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "bowing": "up-bow"
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 3,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 65
+                      },
+                      "bowing": "up-bow"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 1,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 62
+                      },
+                      "articulations": ["staccato", "accent"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["staccato", "accent"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 3,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 65
+                      },
+                      "articulations": ["staccato", "accent"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["staccato", "accent"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 1,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 62
+                      },
+                      "articulations": ["tenuto", "accent"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["tenuto", "accent"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 3,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 65
+                      },
+                      "articulations": ["tenuto", "accent"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["tenuto", "accent"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 1,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 62
+                      },
+                      "articulations": ["staccato", "fermata"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["staccato", "fermata"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 3,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 65
+                      },
+                      "articulations": ["staccato", "fermata"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["staccato", "fermata"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 1,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 62
+                      },
+                      "articulations": ["marcato", "staccato"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "articulations": ["marcato", "staccato"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 3,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 65
+                      },
+                      "articulations": ["marcato", "staccato"]
+                    },
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 4,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 67
+                      },
+                      "articulations": ["marcato", "staccato"]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "instrument": {
+        "name": "Piano",
+        "mainPitch": 0,
+        "midiProgram": 0,
+        "volume": 0.8
+      }
+    }
+  ],
+  "timeSignature": {
+    "beats": 4,
+    "beatType": 4
+  },
+  "keySignature": {
+    "fifths": 0
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "title": "Simple Scale",
+  "composer": "Test Composer",
+  "timeSignature": {
+    "beats": 4,
+    "beatType": 4
+  },
+  "keySignature": {
+    "fifths": 0
+  },
+  "parts": [
+    {
+      "name": "Piano",
+      "staves": [
+        {
+          "clef": "treble",
+          "measures": [
+            {
+              "notes": [
+                {
+                  "duration": "quarter",
+                  "pitch": {
+                    "midiNumber": 60
+                  }
+                },
+                {
+                  "duration": "quarter",
+                  "pitch": {
+                    "midiNumber": 62
+                  }
+                },
+                {
+                  "duration": "quarter",
+                  "pitch": {
+                    "midiNumber": 64
+                  }
+                },
+                {
+                  "duration": "quarter",
+                  "pitch": {
+                    "midiNumber": 65
+                  }
+                }
+              ]
+            },
+            {
+              "notes": [
+                {
+                  "duration": "quarter",
+                  "pitch": {
+                    "midiNumber": 67
+                  }
+                },
+                {
+                  "duration": "quarter",
+                  "pitch": {
+                    "midiNumber": 69
+                  }
+                },
+                {
+                  "duration": "quarter",
+                  "pitch": {
+                    "midiNumber": 71
+                  }
+                },
+                {
+                  "duration": "quarter",
+                  "pitch": {
+                    "midiNumber": 72
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

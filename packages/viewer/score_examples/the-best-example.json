@@ -1,0 +1,251 @@
+{
+  "title": "The Best Example",
+  "composer": "Antigravity AI",
+  "timeSignature": {
+    "beats": 4,
+    "beatType": 4
+  },
+  "keySignature": {
+    "fifths": 0
+  },
+  "bpm": 100,
+  "copyright": "\u00a9 2026 ScoreLabs Best example",
+  "parts": [
+    {
+      "name": "Violin",
+      "staves": [
+        {
+          "clef": "treble",
+          "measures": [
+            {
+              "systemBreak": true,
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 72
+                        },
+                        "duration": "quarter",
+                        "articulation": "staccato",
+                        "dynamic": "p",
+                        "slur": "start"
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 74
+                        },
+                        "duration": "quarter",
+                        "articulation": "accent"
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 76
+                        },
+                        "duration": "quarter",
+                        "articulation": "tenuto",
+                        "slur": "stop"
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 77
+                        },
+                        "duration": "eighth",
+                        "tuplet": {
+                          "actual": 3,
+                          "normal": 2,
+                          "type": "start"
+                        },
+                        "beamGroup": 3
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 79
+                        },
+                        "duration": "eighth",
+                        "beamGroup": 3
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 81
+                        },
+                        "duration": "eighth",
+                        "tuplet": {
+                          "actual": 3,
+                          "normal": 2,
+                          "type": "stop"
+                        },
+                        "beamGroup": 3
+                      }
+                    ]
+                  }
+                ],
+                [
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 60
+                        },
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "notes": [
+                {
+                  "pitch": {
+                    "midiNumber": 79
+                  },
+                  "duration": "eighth",
+                  "accidental": "sharp",
+                  "beamGroup": 1,
+                  "slur": "start",
+                  "hairpin": {
+                    "type": "crescendo",
+                    "placement": "start"
+                  }
+                },
+                {
+                  "pitch": {
+                    "midiNumber": 81
+                  },
+                  "duration": "eighth",
+                  "beamGroup": 1
+                },
+                {
+                  "pitch": {
+                    "midiNumber": 82
+                  },
+                  "duration": "eighth",
+                  "accidental": "flat",
+                  "beamGroup": 2
+                },
+                {
+                  "pitch": {
+                    "midiNumber": 80
+                  },
+                  "duration": "eighth",
+                  "beamGroup": 2,
+                  "slur": "stop",
+                  "hairpin": {
+                    "type": "crescendo",
+                    "placement": "stop"
+                  }
+                },
+                {
+                  "isRest": true,
+                  "duration": "half"
+                }
+              ]
+            },
+            {
+              "keySignature": {
+                "fifths": 3
+              },
+              "notes": [
+                {
+                  "pitch": {
+                    "midiNumber": 72
+                  },
+                  "duration": "half",
+                  "tie": true,
+                  "slur": "start"
+                },
+                {
+                  "pitch": {
+                    "midiNumber": 72
+                  },
+                  "duration": "quarter",
+                  "slur": "stop"
+                },
+                {
+                  "pitch": {
+                    "midiNumber": 71
+                  },
+                  "duration": "quarter",
+                  "accidental": "natural"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Cello",
+      "staves": [
+        {
+          "clef": "bass",
+          "measures": [
+            {
+              "notes": [
+                {
+                  "pitch": {
+                    "midiNumber": 48
+                  },
+                  "duration": "whole",
+                  "dynamic": "pp"
+                }
+              ]
+            },
+            {
+              "notes": [
+                {
+                  "pitch": {
+                    "midiNumber": 50
+                  },
+                  "duration": "half",
+                  "isDotted": true
+                },
+                {
+                  "pitch": {
+                    "midiNumber": 52
+                  },
+                  "duration": "quarter"
+                }
+              ]
+            },
+            {
+              "timeSignature": {
+                "beats": 3,
+                "beatType": 4
+              },
+              "notes": [
+                {
+                  "isRest": true,
+                  "duration": "half",
+                  "isDotted": true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

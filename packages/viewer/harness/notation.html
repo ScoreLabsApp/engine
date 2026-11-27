@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Notation harness — grace notes, repeats and signs</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 1.5rem;
+        background: #f8fafc;
+        line-height: 1.5;
+      }
+      h1 {
+        font-size: 1.25rem;
+        margin: 0 0 0.25rem;
+      }
+      p.lede {
+        color: #64748b;
+        margin: 0 0 1.5rem;
+        font-size: 0.9rem;
+      }
+      canvas {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      .case {
+        margin-bottom: 2rem;
+      }
+      .case > h3 {
+        font-size: 0.95rem;
+        margin: 0 0 0.1rem;
+      }
+      .case > .note {
+        color: #64748b;
+        font-size: 0.82rem;
+        margin: 0 0 0.6rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Notation harness — grace notes, repeats and signs</h1>
+    <p class="lede">
+      One column per case, cropped to the first system and drawn at 3× so the detail is
+      legible. <code>?case=GRC-1</code> renders one case; <code>?only=RPT</code> renders a
+      family.
+    </p>
+    <div id="cases"></div>
+    <script type="module" src="./notation.ts"></script>
+  </body>
+</html>

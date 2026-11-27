@@ -1,0 +1,332 @@
+{
+  "title": "SATB Chorale Template",
+  "composer": "ScoreLabs AI",
+  "timeSignature": {
+    "beats": 4,
+    "beatType": 4
+  },
+  "keySignature": {
+    "fifths": 0
+  },
+  "bpm": 80,
+  "parts": [
+    {
+      "name": "Soprano",
+      "staves": [
+        {
+          "clef": "treble",
+          "measures": [
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 60
+                        },
+                        "duration": "quarter"
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 64
+                        },
+                        "duration": "quarter"
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 67
+                        },
+                        "duration": "quarter"
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 72
+                        },
+                        "duration": "quarter"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 71
+                        },
+                        "duration": "quarter"
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 69
+                        },
+                        "duration": "quarter"
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "pitch": {
+                          "midiNumber": 67
+                        },
+                        "duration": "half"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Alto",
+      "staves": [
+        {
+          "clef": "treble",
+          "measures": [
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Tenor",
+      "staves": [
+        {
+          "clef": "bass",
+          "measures": [
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Bass",
+      "staves": [
+        {
+          "clef": "bass",
+          "measures": [
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "isRest": true,
+                        "duration": "whole"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

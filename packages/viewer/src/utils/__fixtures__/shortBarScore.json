@@ -1,0 +1,174 @@
+{
+ "title": "Fixture",
+ "composer": "",
+ "arranger": "",
+ "hasCoverPage": false,
+ "date": "",
+ "timeSignature": {
+  "beats": 4,
+  "beatType": 4
+ },
+ "keySignature": {
+  "fifths": 0
+ },
+ "parts": [
+  {
+   "name": "Part",
+   "staves": [
+    {
+     "clef": "treble8vabassa",
+     "measures": [
+      {
+       "voices": [
+        [
+         {
+          "notes": [
+           {
+            "duration": "quarter",
+            "pitch": {
+             "step": 0,
+             "alter": 0,
+             "octave": 4,
+             "midiNumber": 60
+            },
+            "stemDirection": "down"
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "quarter",
+            "pitch": {
+             "step": 0,
+             "alter": 0,
+             "octave": 4,
+             "midiNumber": 60
+            },
+            "stemDirection": "down"
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "quarter",
+            "pitch": {
+             "step": 0,
+             "alter": 0,
+             "octave": 4,
+             "midiNumber": 60
+            },
+            "stemDirection": "down"
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "quarter",
+            "pitch": {
+             "step": 0,
+             "alter": 0,
+             "octave": 4,
+             "midiNumber": 60
+            },
+            "stemDirection": "down"
+           }
+          ]
+         }
+        ]
+       ],
+       "repeats": [],
+       "roadmapDirections": [],
+       "barlineStyle": "light-light"
+      },
+      {
+       "voices": [
+        [
+         {
+          "notes": [
+           {
+            "duration": "quarter",
+            "pitch": {
+             "step": 0,
+             "alter": 0,
+             "octave": 4,
+             "midiNumber": 60
+            },
+            "stemDirection": "up"
+           }
+          ]
+         },
+         {
+          "notes": [
+           {
+            "duration": "quarter",
+            "pitch": {
+             "step": 0,
+             "alter": 0,
+             "octave": 4,
+             "midiNumber": 60
+            },
+            "stemDirection": "up"
+           }
+          ]
+         }
+        ]
+       ],
+       "repeats": [],
+       "clef": "treble8vabassa",
+       "roadmapDirections": [],
+       "barlineStyle": "light-light"
+      }
+     ],
+     "lineCount": 5,
+     "id": "a8059ece-0e29-43a3-9894-fb46a01bf264"
+    }
+   ],
+   "abbreviation": "Ins.",
+   "instrument": {
+    "key": "piano",
+    "name": "Acoustic Grand Piano",
+    "shortName": "Pno.",
+    "midiProgram": 0,
+    "sound": "piano",
+    "family": "keyboard",
+    "transposition": 0,
+    "staffCount": 2,
+    "preferredClefs": [
+     "treble",
+     "bass"
+    ],
+    "lineCount": 5
+   },
+   "id": "c67362b2-cc26-43f5-96d1-16104a14b6f7",
+   "nameVisible": true
+  }
+ ],
+ "bpm": 120,
+ "tempoDuration": "quarter",
+ "copyright": "",
+ "lyricist": "",
+ "swing": false,
+ "subtitle": "",
+ "genre": "unknown",
+ "tempoText": "",
+ "tempoDotCount": 0,
+ "layout": {},
+ "measureMetadata": [
+  {
+   "repeats": [],
+   "isPickup": false,
+   "systemBreak": false,
+   "pageBreak": false
+  },
+  {
+   "repeats": [],
+   "isPickup": false,
+   "systemBreak": false,
+   "pageBreak": false
+  }
+ ],
+ "dedication": ""
+}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Library engraving audit</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #f3f4f6;
+        font: 13px/1.5 ui-sans-serif, system-ui, sans-serif;
+        color: #111827;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      .meta {
+        color: #6b7280;
+        margin: 0 0 12px;
+      }
+      .page {
+        background: #fff;
+        box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+        margin: 0 0 20px;
+      }
+      .page canvas {
+        display: block;
+      }
+      .page {
+        width: max-content;
+      }
+      pre.err {
+        color: #b91c1c;
+        white-space: pre-wrap;
+      }
+      #report {
+        background: #fff;
+        padding: 10px 12px;
+        margin-bottom: 16px;
+        border-left: 3px solid #dc2626;
+      }
+      #report table {
+        border-collapse: collapse;
+        font: 12px/1.4 ui-monospace, monospace;
+      }
+      #report td {
+        padding: 1px 8px 1px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./library.ts"></script>
+  </body>
+</html>

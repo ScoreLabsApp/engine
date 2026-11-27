@@ -1,0 +1,615 @@
+{
+  "title": "Durations Test",
+  "parts": [
+    {
+      "name": "Piano",
+      "staves": [
+        {
+          "clef": "treble",
+          "measures": [
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "whole",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "whole",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "half",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "half",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "eighth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "eighth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "eighth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "eighth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "sixteenth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "sixteenth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "sixteenth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "sixteenth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "sixteenth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixteenth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixteenth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixteenth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 0,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 60
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "pitch": {
+                        "step": 2,
+                        "octave": 4,
+                        "alter": 0,
+                        "midiNumber": 64
+                      },
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "instrument": {
+        "name": "Piano",
+        "mainPitch": 0,
+        "midiProgram": 0,
+        "volume": 0.8
+      }
+    }
+  ],
+  "timeSignature": {
+    "beats": 4,
+    "beatType": 4
+  },
+  "keySignature": {
+    "fifths": 0
+  }
+}

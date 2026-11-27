@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "lib": ["ES2020", "ES2022.Error", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noFallthroughCasesInSwitch": true,
+    "baseUrl": ".",
+    "paths": {
+      "@scorelabs/core": ["../core/src/index.ts"],
+      "@scorelabs/core/*": ["../core/src/*"],
+      "@mediapipe/tasks-vision": ["../../node_modules/@mediapipe/tasks-vision/vision.d.ts"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", "src/vite-env.d.ts", "../core/src/**/*"]
+}

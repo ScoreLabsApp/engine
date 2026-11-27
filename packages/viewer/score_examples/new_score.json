@@ -1,0 +1,176 @@
+{
+  "title": "New Score",
+  "composer": "Anonymous",
+  "timeSignature": {
+    "beats": 4,
+    "beatType": 4
+  },
+  "keySignature": {
+    "fifths": 0
+  },
+  "bpm": 120,
+  "parts": [
+    {
+      "name": "Violin",
+      "staves": [
+        {
+          "clef": "treble",
+          "measures": [
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "voices": [
+                [
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  },
+                  {
+                    "notes": [
+                      {
+                        "duration": "quarter",
+                        "isRest": true
+                      }
+                    ]
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,237 @@
+{
+  "kick": [
+    {
+      "file": "kick.wav"
+    }
+  ],
+  "kick-tight": [
+    {
+      "file": "kick-tight.wav"
+    }
+  ],
+  "snare": [
+    {
+      "file": "snare.wav"
+    }
+  ],
+  "snare-electric": [
+    {
+      "file": "snare-electric.wav"
+    }
+  ],
+  "side-stick": [
+    {
+      "file": "side-stick.wav"
+    }
+  ],
+  "hand-clap": [
+    {
+      "file": "hand-clap.wav"
+    }
+  ],
+  "hihat-closed": [
+    {
+      "file": "hihat-closed.wav"
+    }
+  ],
+  "hihat-pedal": [
+    {
+      "file": "hihat-pedal.wav"
+    }
+  ],
+  "hihat-open": [
+    {
+      "file": "hihat-open.wav"
+    }
+  ],
+  "floor-tom-low": [
+    {
+      "file": "floor-tom-low.wav"
+    }
+  ],
+  "floor-tom-high": [
+    {
+      "file": "floor-tom-high.wav"
+    }
+  ],
+  "tom-low": [
+    {
+      "file": "tom-low.wav"
+    }
+  ],
+  "tom-mid": [
+    {
+      "file": "tom-mid.wav"
+    }
+  ],
+  "tom-high": [
+    {
+      "file": "tom-high.wav"
+    }
+  ],
+  "tom-highest": [
+    {
+      "file": "tom-highest.wav"
+    }
+  ],
+  "crash": [
+    {
+      "file": "crash.wav"
+    }
+  ],
+  "crash-2": [
+    {
+      "file": "crash-2.wav"
+    }
+  ],
+  "ride": [
+    {
+      "file": "ride.wav"
+    }
+  ],
+  "ride-2": [
+    {
+      "file": "ride-2.wav"
+    }
+  ],
+  "ride-bell": [
+    {
+      "file": "ride-bell.wav"
+    }
+  ],
+  "splash": [
+    {
+      "file": "splash.wav"
+    }
+  ],
+  "chinese-cymbal": [
+    {
+      "file": "chinese-cymbal.wav"
+    }
+  ],
+  "tambourine": [
+    {
+      "file": "tambourine.wav"
+    }
+  ],
+  "cowbell": [
+    {
+      "file": "cowbell.wav"
+    }
+  ],
+  "vibraslap": [
+    {
+      "file": "vibraslap.wav"
+    }
+  ],
+  "bongo-high": [
+    {
+      "file": "bongo-high.wav"
+    }
+  ],
+  "bongo-low": [
+    {
+      "file": "bongo-low.wav"
+    }
+  ],
+  "conga-muted": [
+    {
+      "file": "conga-muted.wav"
+    }
+  ],
+  "conga-open": [
+    {
+      "file": "conga-open.wav"
+    }
+  ],
+  "conga-low": [
+    {
+      "file": "conga-low.wav"
+    }
+  ],
+  "timbale-high": [
+    {
+      "file": "timbale-high.wav"
+    }
+  ],
+  "timbale-low": [
+    {
+      "file": "timbale-low.wav"
+    }
+  ],
+  "agogo-high": [
+    {
+      "file": "agogo-high.wav"
+    }
+  ],
+  "agogo-low": [
+    {
+      "file": "agogo-low.wav"
+    }
+  ],
+  "cabasa": [
+    {
+      "file": "cabasa.wav"
+    }
+  ],
+  "maracas": [
+    {
+      "file": "maracas.wav"
+    }
+  ],
+  "whistle-short": [
+    {
+      "file": "whistle-short.wav"
+    }
+  ],
+  "whistle-long": [
+    {
+      "file": "whistle-long.wav"
+    }
+  ],
+  "guiro-short": [
+    {
+      "file": "guiro-short.wav"
+    }
+  ],
+  "guiro-long": [
+    {
+      "file": "guiro-long.wav"
+    }
+  ],
+  "claves": [
+    {
+      "file": "claves.wav"
+    }
+  ],
+  "wood-block-high": [
+    {
+      "file": "wood-block-high.wav"
+    }
+  ],
+  "wood-block-low": [
+    {
+      "file": "wood-block-low.wav"
+    }
+  ],
+  "cuica-muted": [
+    {
+      "file": "cuica-muted.wav"
+    }
+  ],
+  "cuica-open": [
+    {
+      "file": "cuica-open.wav"
+    }
+  ],
+  "triangle-muted": [
+    {
+      "file": "triangle-muted.wav"
+    }
+  ],
+  "triangle-open": [
+    {
+      "file": "triangle-open.wav"
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Engraving harness — Behind Bars checks</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 1.5rem;
+        background: #f8fafc;
+        line-height: 1.5;
+      }
+      h1 {
+        font-size: 1.25rem;
+        margin: 0 0 0.25rem;
+      }
+      p.lede {
+        color: #64748b;
+        margin: 0 0 1.5rem;
+        font-size: 0.9rem;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+        align-items: start;
+      }
+      .col h2 {
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #475569;
+        margin: 0 0 0.5rem;
+      }
+      .col.after h2 {
+        color: #15803d;
+      }
+      canvas {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      .case {
+        margin-bottom: 2rem;
+      }
+      .case > h3 {
+        font-size: 0.95rem;
+        margin: 0 0 0.1rem;
+      }
+      .case > .note {
+        color: #64748b;
+        font-size: 0.82rem;
+        margin: 0 0 0.6rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Engraving harness</h1>
+    <p class="lede">
+      Most cases render the same score twice: left with the layout constants as they were
+      before this engraving pass, right with the current ones. Cases marked
+      <em>current only</em> turn on a rule that lives in code rather than a constant, so
+      there is nothing to render a "before" from — those are covered by the unit tests.
+      Append <code>?case=N</code> to render one case on its own.
+    </p>
+    <div id="cases"></div>
+    <script type="module" src="./engraving.ts"></script>
+  </body>
+</html>

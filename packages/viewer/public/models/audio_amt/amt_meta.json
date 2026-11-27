@@ -1,0 +1,31 @@
+{
+  "version": "2026-11-unified-v1",
+  "maxAudioDurationSec": 300,
+  "pianoModel": {
+    "noteUrl": "/models/audio_amt/piano_note.onnx",
+    "pedalUrl": "/models/audio_amt/piano_pedal.onnx",
+    "calibratorUrl": "/models/audio_amt/piano_calib.onnx",
+    "melFilterbankUrl": "/models/audio_amt/piano_mel_w.bin",
+    "sampleRate": 16000,
+    "nFft": 2048,
+    "hopLength": 160,
+    "framesPerSecond": 100,
+    "melBins": 229,
+    "segmentSamples": 160000,
+    "beginMidi": 21,
+    "classesNum": 88
+  },
+  "soloModel": {
+    "url": "/models/audio_amt/solo_hcqt.onnx",
+    "calibratorUrl": "/models/audio_amt/solo_calib.onnx",
+    "vocalCalibratorUrl": "/models/audio_amt/vocal_calib.onnx",
+    "swiftF0Url": "/models/audio_amt/swift_f0.onnx",
+    "sampleRate": 22050,
+    "windowSamples": 43844,
+    "hopFrames": 172,
+    "fftHop": 256,
+    "beginMidi": 21,
+    "classesNum": 88,
+    "contourBins": 264
+  }
+}

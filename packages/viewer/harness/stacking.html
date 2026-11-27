@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stacking harness — vertical order of attached notation</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family:
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
+          sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 1.5rem;
+        background: #f8fafc;
+        line-height: 1.5;
+      }
+      h1 {
+        font-size: 1.25rem;
+        margin: 0 0 0.25rem;
+      }
+      p.lede {
+        color: #64748b;
+        margin: 0 0 1rem;
+        font-size: 0.9rem;
+        max-width: 70ch;
+      }
+      .toolbar {
+        margin: 0 0 1.5rem;
+        font-size: 0.85rem;
+      }
+      .toolbar a {
+        color: #2563eb;
+        margin-right: 0.75rem;
+      }
+      canvas {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        max-width: 100%;
+        max-height: 330px;
+        display: block;
+      }
+      .case {
+        margin-bottom: 2rem;
+      }
+      .case > h3 {
+        font-size: 0.95rem;
+        margin: 0 0 0.1rem;
+      }
+      .case > .note {
+        color: #64748b;
+        font-size: 0.82rem;
+        margin: 0 0 0.6rem;
+        max-width: 90ch;
+      }
+      .case > .expect {
+        color: #b45309;
+        font-size: 0.8rem;
+        margin: 0 0 0.6rem;
+        max-width: 90ch;
+      }
+      table.boxes {
+        border-collapse: collapse;
+        font-size: 0.72rem;
+        margin-top: 0.5rem;
+        font-variant-numeric: tabular-nums;
+      }
+      table.boxes th,
+      table.boxes td {
+        border: 1px solid #e2e8f0;
+        padding: 0.1rem 0.4rem;
+        text-align: right;
+      }
+      table.boxes th {
+        background: #f1f5f9;
+        color: #475569;
+        font-weight: 600;
+      }
+      table.boxes td:nth-child(2) {
+        text-align: left;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Stacking harness</h1>
+    <p class="lede">
+      Every case loads one bar-or-two of music carrying attached notation, so the vertical order of
+      what sits above and below the staff can be judged against Behind Bars. Append
+      <code>?case=N</code> for one case on its own, and <code>&amp;boxes=1</code> to overlay the
+      rectangles each element registered with the stack engine.
+    </p>
+    <div class="toolbar">
+      <a href="?boxes=1">show occupancy boxes</a>
+      <a href="?">hide boxes</a>
+    </div>
+    <div id="cases"></div>
+    <script type="module" src="./stacking.ts"></script>
+  </body>
+</html>

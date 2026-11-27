@@ -1,0 +1,308 @@
+{
+  "title": "Rests Test",
+  "parts": [
+    {
+      "name": "Piano",
+      "staves": [
+        {
+          "clef": "treble",
+          "measures": [
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "whole",
+                      "isRest": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "whole",
+                      "isRest": true,
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "half",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "half",
+                      "isRest": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "half",
+                      "isRest": true,
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "quarter",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "quarter",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "quarter",
+                      "isRest": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "quarter",
+                      "isRest": true,
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "quarter",
+                      "isRest": true,
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "eighth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "eighth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "eighth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "eighth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "eighth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "eighth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "eighth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "eighth",
+                      "isRest": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "eighth",
+                      "isRest": true,
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "eighth",
+                      "isRest": true,
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "sixteenth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "sixteenth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "sixteenth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "sixteenth",
+                      "isRest": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "sixteenth",
+                      "isRest": true,
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixteenth",
+                      "isRest": true,
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "thirty-second",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "isRest": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "thirty-second",
+                      "isRest": true,
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "thirty-second",
+                      "isRest": true,
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "sixty-fourth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "isRest": true
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "isRest": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "voices": [
+                {
+                  "notes": [
+                    {
+                      "duration": "sixty-fourth",
+                      "isRest": true,
+                      "isDotted": true
+                    },
+                    {
+                      "duration": "sixty-fourth",
+                      "isRest": true,
+                      "isDotted": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "instrument": {
+        "name": "Piano",
+        "mainPitch": 0,
+        "midiProgram": 0,
+        "volume": 0.8
+      }
+    }
+  ],
+  "timeSignature": {
+    "beats": 4,
+    "beatType": 4
+  },
+  "keySignature": {
+    "fifths": 0
+  }
+}

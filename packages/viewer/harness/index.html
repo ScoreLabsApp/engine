@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Harmonizer — real-model harness</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 60rem;
+        padding: 2rem 1.5rem 4rem;
+        line-height: 1.5;
+      }
+      h1 {
+        font-size: 1.5rem;
+        margin-bottom: 0.25rem;
+      }
+      .lede {
+        color: #64748b;
+        margin-top: 0;
+      }
+      #status {
+        font-weight: 600;
+        padding: 0.75rem 1rem;
+        border-radius: 0.5rem;
+        background: #f1f5f9;
+        margin: 1.5rem 0;
+      }
+      #status.ok {
+        background: #dcfce7;
+      }
+      #status.bad {
+        background: #fee2e2;
+      }
+      .case {
+        border: 1px solid #e2e8f0;
+        border-left-width: 4px;
+        border-radius: 0.5rem;
+        padding: 1rem 1.25rem;
+        margin-bottom: 1rem;
+      }
+      .case.pass {
+        border-left-color: #16a34a;
+      }
+      .case.fail {
+        border-left-color: #dc2626;
+      }
+      .case h2 {
+        font-size: 1.05rem;
+        margin: 0 0 0.25rem;
+      }
+      .what {
+        margin: 0 0 0.5rem;
+        color: #475569;
+      }
+      .meta {
+        margin: 0 0 0.75rem;
+        font-size: 0.85rem;
+        color: #64748b;
+      }
+      .err {
+        color: #b91c1c;
+        font-size: 0.9rem;
+      }
+      table {
+        border-collapse: collapse;
+        font-family: ui-monospace, SFMono-Regular, monospace;
+        font-size: 0.85rem;
+      }
+      th {
+        text-align: left;
+        padding: 0.15rem 1rem 0.15rem 0;
+        color: #475569;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      td {
+        padding: 0.15rem 0;
+      }
+      .download {
+        display: inline-block;
+        margin-top: 0.75rem;
+        font-size: 0.85rem;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, monospace;
+        background: #f1f5f9;
+        padding: 0.1rem 0.3rem;
+        border-radius: 0.25rem;
+      }
+      @media (prefers-color-scheme: dark) {
+        .case {
+          border-color: #334155;
+        }
+        #status {
+          background: #1e293b;
+        }
+        #status.ok {
+          background: #14532d;
+        }
+        #status.bad {
+          background: #7f1d1d;
+        }
+        code,
+        .what,
+        .meta,
+        th {
+          color: #cbd5e1;
+        }
+        code {
+          background: #1e293b;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>AI Harmonizer — real-model harness</h1>
+    <p class="lede">
+      Runs the actual Coconet checkpoint against the test fixtures. The unit tests mock the model,
+      so this is the only check that the harmonization is musically sensible. Download the MusicXML
+      and open it in the editor to read the notation.
+    </p>
+    <div id="status">Starting…</div>
+    <div id="output"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -33,8 +33,6 @@ interface PlaybackTabProps {
 export function PlaybackTab({
   playbackSpeed,
   onPlaybackSpeedChange,
-  playbackEngine,
-  onPlaybackEngineChange,
   reverbLevel,
   onReverbLevelChange,
   isSwing,
@@ -129,29 +127,8 @@ export function PlaybackTab({
 
         <Divider orientation="vertical" flexItem sx={{ my: 1 }} />
 
-        {/* Engine & Reverb Selects */}
+        {/* Reverb Select */}
         <Box sx={{ display: 'flex', gap: 1 }}>
-          <Select
-            value={playbackEngine}
-            size="small"
-            onChange={(e) => onPlaybackEngineChange?.(e.target.value as 'synth' | 'samples')}
-            sx={{
-              height: 32,
-              minWidth: 100,
-              fontSize: '0.75rem',
-              fontWeight: 600,
-              bgcolor: 'rgba(0,0,0,0.03)',
-              '& .MuiOutlinedInput-notchedOutline': { border: 'none' },
-            }}
-          >
-            <MenuItem value="synth" sx={{ fontSize: '0.75rem' }}>
-              {t.synthTone || 'Synth (Tone)'}
-            </MenuItem>
-            <MenuItem value="samples" sx={{ fontSize: '0.75rem' }}>
-              {t.samples || 'Samples'}
-            </MenuItem>
-          </Select>
-
           <Select
             value={reverbLevel}
             size="small"
@@ -263,29 +240,6 @@ export function PlaybackTab({
             </Typography>
           </Box>
         </Box>
-      </Box>
-
-      <Box>
-        <Typography variant="body2" fontWeight={600} gutterBottom>
-          {t.soundEngine || 'Sound Engine'}
-        </Typography>
-        <Select
-          value={playbackEngine}
-          size="small"
-          onChange={(e) => onPlaybackEngineChange?.(e.target.value as 'synth' | 'samples')}
-          sx={{
-            width: '100%',
-            fontSize: '0.85rem',
-            '& .MuiSelect-select': { py: 0.6, display: 'flex', alignItems: 'center' },
-          }}
-        >
-          <MenuItem value="synth" sx={{ fontSize: '0.85rem' }}>
-            {t.synthToneJs || 'Synth (Tone.js)'}
-          </MenuItem>
-          <MenuItem value="samples" sx={{ fontSize: '0.85rem' }}>
-            {t.samplesSoundFont || 'Samples (SoundFont)'}
-          </MenuItem>
-        </Select>
       </Box>
 
       <Box>

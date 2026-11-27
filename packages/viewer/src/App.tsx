@@ -1926,12 +1926,63 @@ export default function App() {
    * The mix lives on the score rather than in component state because it is saved with
    * the file: reopening a score has to sound the way the user left it.
    */
+  const [loopRange, setLoopRange] = useState<{
+    startMeasure: number;
+    endMeasure: number;
+    rampStepPercent: number;
+    maxSpeedPercent: number;
+  } | null>(null);
+  const [chordPlayback, setChordPlayback] = useState(false);
+
+  const handleLoopRangeChange = useCallback(
+    (
+      next: {
+        startMeasure: number;
+        endMeasure: number;
+        rampStepPercent: number;
+        maxSpeedPercent: number;
+      } | null,
+    ) => {
+      setLoopRange(next);
+      if (next) {
+        audioPlayer.setLoopRange(
+          next.startMeasure,
+          next.endMeasure,
+          next.rampStepPercent,
+          next.maxSpeedPercent,
+        );
+      } else {
+        audioPlayer.setLoopRange(null, null);
+      }
+    },
+    [audioPlayer],
+  );
+
+  const handleChordPlaybackChange = useCallback(
+    (enabled: boolean) => {
+      setChordPlayback(enabled);
+      audioPlayer.setChordPlaybackEnabled(enabled);
+    },
+    [audioPlayer],
+  );
+
   const handleMixerChannelChange = useCallback(
     (partId: string, patch: Partial<MixerChannel>) => {
-      setScore((prev) => prev.withMixer(withMixerChannel(prev.mixer, partId, patch)) as Score);
+      setScore((prev) => {
+        const nextScore = prev.withMixer(withMixerChannel(prev.mixer, partId, patch)) as Score;
+
+        if (patch.soundBank !== undefined) {
+          audioPlayer.applyMixer(
+            nextScore.mixer,
+            nextScore.parts.map((p) => p.id),
+          );
+          void audioPlayer.prepare(nextScore, playbackSpeed);
+        }
+        return nextScore;
+      });
       setIsDirty(true);
     },
-    [setScore],
+    [setScore, audioPlayer, playbackSpeed],
   );
 
   const handleMixerMasterChange = useCallback(
@@ -3219,7 +3270,7 @@ export default function App() {
                     onTranspose={() => setTransposeOpen(true)}
                     onAbout={() => setAboutOpen(true)}
                     onInstruments={() => setInstrumentsOpen(true)}
-                    onOpenMixer={() => setMixerOpen(true)}
+                    onOpenMixer={() => setMixerOpen((prev) => !prev)}
                     onUpdateScore={handleUpdateScore}
                     onPlay={handlePlay}
                     onPause={handlePause}
@@ -3260,6 +3311,10 @@ export default function App() {
                     onPlaybackEngineChange={setPlaybackEngine}
                     expressive={expressive}
                     onExpressiveChange={setExpressive}
+                    loopRange={loopRange}
+                    onLoopRangeChange={handleLoopRangeChange}
+                    chordPlayback={chordPlayback}
+                    onChordPlaybackChange={handleChordPlaybackChange}
                     onLoadSATBTemplate={handleLoadSATBTemplate}
                     initialEditMode={initialEditMode}
                     isEditMode={isEditMode}
@@ -3371,6 +3426,15 @@ export default function App() {
                     onSolo={handleSoloPart}
                     onMasterChange={handleMixerMasterChange}
                     onReset={handleResetMix}
+                    isPlaying={isPlaying}
+                    onPlay={() => handlePlay(audioPlayer.getLastStartMeasure())}
+                    onPause={handlePause}
+                    onStop={handleStop}
+                    getMasterAnalyser={() => audioPlayer.getMasterAnalyser()}
+                    loopRange={loopRange}
+                    onLoopRangeChange={handleLoopRangeChange}
+                    chordPlayback={chordPlayback}
+                    onChordPlaybackChange={handleChordPlaybackChange}
                   />
                 )}
 

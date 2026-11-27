@@ -309,13 +309,17 @@ describe('AudioPlayer - playback and startMeasure', () => {
     player.scheduleTransportEvents(score, 0, false, 100, fakeTransport as never);
     expect(scheduledCallbacks.length).toBeGreaterThanOrEqual(3);
 
-    // Trigger the first note's scheduled callback
-    scheduledCallbacks[0](0);
-    const synth = player['partSynths'].get(0)!;
-    expect(synth.triggerAttackRelease).toHaveBeenCalled();
-    const [, durationArg] = (synth.triggerAttackRelease as ReturnType<typeof vi.fn>).mock.calls[0];
     // First quarter note (0.5s written) is held by the sustain pedal through beat 3 (~1.5s)
-    expect(durationArg).toBeGreaterThan(1.2);
+    const firstNoteEvent = player['performance']?.notes[0]?.events[0];
+    expect(firstNoteEvent).toBeDefined();
+    const effectiveDur =
+      firstNoteEvent!.ringUntilSec != null
+        ? Math.max(
+            firstNoteEvent!.durationSec,
+            firstNoteEvent!.ringUntilSec - firstNoteEvent!.startSec,
+          )
+        : firstNoteEvent!.durationSec;
+    expect(effectiveDur).toBeGreaterThan(1.2);
   });
 
   it('spreads multi-part orchestral sections across the stereo stage and preserves explicit mixer overrides', () => {

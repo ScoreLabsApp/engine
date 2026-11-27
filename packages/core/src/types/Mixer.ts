@@ -1,6 +1,19 @@
 import { ReverbLevel } from './ReverbLevel.js';
 
 /**
+ * Selectable playback sound engine / sample library per instrument channel.
+ *
+ * - `'spessasynth'`: Default off-main-thread `AudioWorklet` SoundFont 2/3 synthesizer
+ *   (`SpessaSynth`, Apache 2.0) backed by `MuseScore_General.sf3` (MIT).
+ * - `'fluid-r3'`: Classic General MIDI single-velocity SoundFont MP3s (lightweight fallback).
+ */
+export type SoundBankId = 'spessasynth' | 'fluid-r3';
+
+export const SOUND_BANK_IDS: readonly SoundBankId[] = ['spessasynth', 'fluid-r3'] as const;
+
+export const DEFAULT_SOUND_BANK: SoundBankId = 'spessasynth';
+
+/**
  * One instrument's channel strip.
  *
  * Everything here is a mix decision rather than a notation one: it changes how the score
@@ -17,6 +30,8 @@ export interface MixerChannel {
   muted: boolean;
   /** How much of this channel is sent to the score's reverb, 0-100. */
   reverb: number;
+  /** Optional per-instrument sound source override (defaults to `'fluid-r3'`). */
+  soundBank?: SoundBankId;
 }
 
 /** The master strip: what the whole mix passes through on its way out. */
@@ -74,12 +89,17 @@ export function mixerMaster(mixer: MixerJSON | undefined): MixerMaster {
   return { ...DEFAULT_MIXER_MASTER, ...(mixer?.master ?? {}) };
 }
 
+function isSoundBankId(value: unknown): value is SoundBankId {
+  return typeof value === 'string' && (SOUND_BANK_IDS as readonly string[]).includes(value);
+}
+
 function isDefaultChannel(channel: MixerChannel): boolean {
   return (
     channel.volume === DEFAULT_MIXER_CHANNEL.volume &&
     channel.pan === DEFAULT_MIXER_CHANNEL.pan &&
     channel.muted === DEFAULT_MIXER_CHANNEL.muted &&
-    channel.reverb === DEFAULT_MIXER_CHANNEL.reverb
+    channel.reverb === DEFAULT_MIXER_CHANNEL.reverb &&
+    (!channel.soundBank || channel.soundBank === DEFAULT_SOUND_BANK)
   );
 }
 
@@ -108,7 +128,12 @@ export function withMixerChannel(
   patch: Partial<MixerChannel>,
 ): MixerJSON {
   const base = mixer ?? EMPTY_MIXER;
-  const next = { ...mixerChannel(base, partId), ...patch };
+  const next: MixerChannel = { ...mixerChannel(base, partId), ...patch };
+
+  if (next.soundBank === DEFAULT_SOUND_BANK) {
+    delete next.soundBank;
+  }
+
   const channels = { ...base.channels };
 
   if (isDefaultChannel(next)) delete channels[partId];
@@ -179,11 +204,15 @@ export function sanitizeMixer(raw: unknown, knownPartIds: string[]): MixerJSON {
       if (!known.has(partId) || !value || typeof value !== 'object') continue;
       const c = value as Record<string, unknown>;
 
+      const soundBank =
+        isSoundBankId(c.soundBank) && c.soundBank !== DEFAULT_SOUND_BANK ? c.soundBank : undefined;
+
       channels[partId] = {
         volume: clamp(c.volume as number, 0, MIXER_VOLUME_MAX, DEFAULT_MIXER_CHANNEL.volume),
         pan: clamp(c.pan as number, -100, 100, DEFAULT_MIXER_CHANNEL.pan),
         muted: c.muted === true,
         reverb: clamp(c.reverb as number, 0, 100, DEFAULT_MIXER_CHANNEL.reverb),
+        ...(soundBank ? { soundBank } : {}),
       };
     }
   }

@@ -99,11 +99,26 @@ const localStorageMock = {
 };
 vi.stubGlobal('localStorage', localStorageMock);
 
-// Mock useWorkspace
+// Mock useWorkspace with every field the toolbar reads; a missing one (say
+// `hiddenPaletteButtons`) crashes NoteInputToolbar and takes the whole canvas down.
+const noHiddenPaletteButtons: ReadonlySet<string> = new Set();
 vi.mock('../../src/contexts/WorkspaceContext', () => ({
   useWorkspace: () => ({
     workspaceType: 'PERSONAL',
+    activeSchool: null,
     advancedPalette: true,
+    simplifiedMode: false,
+    hiddenPaletteButtons: noHiddenPaletteButtons,
+    pinnedPaletteButtons: [],
+    showNoteInputStrip: false,
+    setWorkspace: vi.fn(),
+    toggleAdvancedPalette: vi.fn(),
+    toggleSimplifiedMode: vi.fn(),
+    toggleHiddenPaletteButton: vi.fn(),
+    resetHiddenPaletteButtons: vi.fn(),
+    togglePinnedPaletteButton: vi.fn(),
+    clearPinnedPaletteButtons: vi.fn(),
+    toggleNoteInputStrip: vi.fn(),
   }),
   WorkspaceProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));

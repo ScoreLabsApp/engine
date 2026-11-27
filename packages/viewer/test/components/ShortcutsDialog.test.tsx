@@ -35,8 +35,9 @@ describe('ShortcutsDialog', () => {
     expect(screen.getByText('Bowing')).toBeDefined();
     expect(screen.getByText('Editing & Navigation')).toBeDefined();
 
+    // Fixed bindings, and the nine note durations (longa and breve down to the 64th).
     expect(screen.getByText('15 shortcuts')).toBeDefined();
-    expect(screen.getByText('7 shortcuts')).toBeDefined();
+    expect(screen.getByText('9 shortcuts')).toBeDefined();
   });
 
   it('collapses and expands sections on click', () => {

@@ -1,8 +1,34 @@
 {
   "name": "@scorelabs/viewer",
-  "version": "1.6.3",
-  "description": "Canvas-based music score viewer",
-  "license": "SEE LICENSE IN README.md",
+  "version": "1.7.0",
+  "description": "Open-source music notation renderer for the web: render MusicXML as engraved sheet music on canvas, with playback, editing, MIDI input and MusicXML, MIDI, PDF and MP3 export.",
+  "license": "AGPL-3.0-only",
+  "author": "ScoreLabs <support@scorelabs.app> (https://scorelabs.app)",
+  "homepage": "https://github.com/ScoreLabsApp/engine/tree/main/packages/viewer#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ScoreLabsApp/engine.git",
+    "directory": "packages/viewer"
+  },
+  "bugs": {
+    "url": "https://github.com/ScoreLabsApp/engine/issues"
+  },
+  "keywords": [
+    "music",
+    "music-notation",
+    "sheet-music",
+    "score-renderer",
+    "musicxml",
+    "musicxml-viewer",
+    "music-engraving",
+    "canvas",
+    "react",
+    "midi",
+    "playback",
+    "score-editor",
+    "notation",
+    "open-source"
+  ],
   "type": "module",
   "main": "./dist/score-viewer.umd.cjs",
   "module": "./dist/score-viewer.js",
@@ -15,7 +41,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "docs/screenshots"
   ],
   "scripts": {
     "dev": "vite",
@@ -86,6 +113,7 @@
     "pdfjs-dist": "^4.10.38",
     "seedrandom": "^2.4.4",
     "soundfont-player": "^0.12.0",
+    "spessasynth_lib": "^4.4.10",
     "three": "^0.187.0",
     "tone": "^15.1.22"
   },

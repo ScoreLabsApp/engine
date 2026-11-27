@@ -1,8 +1,30 @@
 {
   "name": "@scorelabs/core",
-  "version": "1.2.4",
-  "description": "Core logic and models for ScoreLabs music notation",
-  "license": "SEE LICENSE IN README.md",
+  "version": "1.3.0",
+  "description": "Open-source music notation model and MusicXML parser for JavaScript and TypeScript: Score, Part, Staff, Measure, Note and Pitch, for Node.js and the browser.",
+  "license": "AGPL-3.0-only",
+  "author": "ScoreLabs <support@scorelabs.app> (https://scorelabs.app)",
+  "homepage": "https://github.com/ScoreLabsApp/engine/tree/main/packages/core#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ScoreLabsApp/engine.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/ScoreLabsApp/engine/issues"
+  },
+  "keywords": [
+    "music",
+    "music-notation",
+    "sheet-music",
+    "musicxml",
+    "musicxml-parser",
+    "score",
+    "notation",
+    "music-theory",
+    "typescript",
+    "open-source"
+  ],
   "type": "module",
   "files": [
     "dist"

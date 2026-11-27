@@ -18,6 +18,7 @@ const ALLOWED = [
   /^dist\/[^/]+\.css$/,
   /^dist\/assets\/[^/]+\.(js|wasm|woff2?|svg)$/,
   /^dist\/[^/]+-[\w-]+\.js$/, // code-split chunks
+  /^docs\/screenshots\/[\w-]+\.png$/, // README images, served from jsDelivr
 ];
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));

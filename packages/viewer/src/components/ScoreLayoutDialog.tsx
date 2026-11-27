@@ -709,8 +709,9 @@ export function ScoreLayoutDialog({
                   </FormLabel>
                   <PillGroup
                     options={[
-                      { value: 'Standard', label: t.standard },
-                      { value: 'Jazz', label: t.jazz },
+                      { value: 'Standard', label: `Bravura (${t.standard})` },
+                      { value: 'Leland', label: 'Leland' },
+                      { value: 'Jazz', label: `Petaluma (${t.jazz})` },
                     ]}
                     value={localConfig.musicFont}
                     onChange={(v) => handleChange('musicFont', v as LayoutConfig['musicFont'])}

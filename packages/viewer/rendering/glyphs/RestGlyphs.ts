@@ -535,7 +535,7 @@ export function drawMultiMeasureRest(
   width: number,
   measureCount: number,
   staffLineSpacing: number,
-  musicFont: 'Standard' | 'Jazz' = 'Standard',
+  musicFont: 'Standard' | 'Leland' | 'Jazz' = 'Standard',
 ): void {
   ctx.save();
   ctx.fillStyle = '#000';
@@ -581,7 +581,7 @@ export function drawBarCount(
   count: number,
   staffLineSpacing: number,
   color: string,
-  musicFont: 'Standard' | 'Jazz' = 'Standard',
+  musicFont: 'Standard' | 'Leland' | 'Jazz' = 'Standard',
 ): void {
   ctx.save();
   ctx.fillStyle = color;

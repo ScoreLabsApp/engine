@@ -1,7 +1,9 @@
+import { CloudDone, CloudOff } from '@mui/icons-material';
 import {
   Alert,
   Box,
   Button,
+  Chip,
   CssBaseline,
   Snackbar,
   ThemeProvider,
@@ -96,6 +98,13 @@ import {
   readLegacyUrlAuth,
 } from './utils/embedAuth';
 import { sameScoreContent } from './utils/historyCursor';
+import {
+  cacheScoreSnapshot,
+  clearPendingOfflineSave,
+  enqueueOfflineSave,
+  listPendingOfflineSaves,
+  loadCachedScoreSnapshot,
+} from './utils/offlineCache';
 import { keepIfShallowEqual } from './utils/sameState';
 import { resolveSourcePdfUrl } from './utils/sourcePdfUrl';
 import { isUserPremium } from './utils/tier';
@@ -608,6 +617,11 @@ export default function App() {
   }, [activeApiUrl, session]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
+  const [justSyncedOffline, setJustSyncedOffline] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [isExporting, setIsExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState('');
@@ -1353,8 +1367,33 @@ export default function App() {
         setActiveViewId(initialViewId);
         setInstrumentSettings(initialSettings);
         setLoadError(false);
+
+        if (resolvedScoreId) {
+          void cacheScoreSnapshot(resolvedScoreId, newScore.toJSON(), newScore.title);
+        }
       } catch (err) {
         console.error('Failed to load score:', err);
+
+        // Offline-first fallback: if the network failed, restore the last cached snapshot from IndexedDB.
+        if (resolvedScoreId) {
+          const cached = await loadCachedScoreSnapshot(resolvedScoreId);
+
+          if (cached && cached.data && typeof cached.data === 'object') {
+            const cachedJson = cached.data as ScoreJSON;
+
+            if (Array.isArray(cachedJson.parts)) {
+              const restored = Score.fromJSON(cachedJson);
+              resetScore(restored);
+              setActiveViewId(restored.scoreViews?.activeId || SCORE_VIEW_ID);
+              setInstrumentSettings(
+                restored.parts.map((_, index) => ({ partIndex: index, visible: true })),
+              );
+              setLoadError(false);
+              return;
+            }
+          }
+        }
+
         const hasExplicitScore = Boolean(params.get('score') || params.get('musicXml'));
 
         if (hasExplicitScore) {
@@ -2832,6 +2871,26 @@ export default function App() {
       flushNoteEntryBatch();
       const scoreToSave = overrideScore ?? score;
       const xml = MusicXMLExporter.export(scoreToSave);
+      const savedJson = scoreToSave.withActiveViewId(activeViewId).withViewMode(viewMode).toJSON();
+
+      if (scoreId) {
+        void cacheScoreSnapshot(scoreId, savedJson, scoreToSave.title);
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine && scoreId) {
+        void enqueueOfflineSave({
+          scoreId,
+          xml,
+          json: savedJson,
+          instrumentSettings: mixedInstrumentSettings,
+          layoutConfig,
+          quickEdit: options?.quickEdit,
+        }).then(async () => {
+          const pending = await listPendingOfflineSaves();
+          setPendingOfflineCount(pending.length);
+        });
+        return;
+      }
 
       if (window.parent !== window) {
         window.parent.postMessage(
@@ -2840,7 +2899,7 @@ export default function App() {
             // The token is not echoed back: the parent supplied it in the first place, and
             // this message goes to whoever is embedding us.
             xml: xml,
-            json: scoreToSave.withActiveViewId(activeViewId).withViewMode(viewMode).toJSON(),
+            json: savedJson,
             instrumentSettings: mixedInstrumentSettings,
             layoutConfig: layoutConfig,
             // A phone's quick edit: the host saves it even though the score opened read-only.
@@ -2850,8 +2909,57 @@ export default function App() {
         );
       }
     },
-    [score, saveToken, mixedInstrumentSettings, layoutConfig, activeViewId, viewMode],
+    [score, scoreId, saveToken, mixedInstrumentSettings, layoutConfig, activeViewId, viewMode],
   );
+
+  // Track online/offline connectivity and automatically flush queued offline saves on reconnect.
+  useEffect(() => {
+    void listPendingOfflineSaves().then((list) => setPendingOfflineCount(list.length));
+
+    const handleOffline = () => setIsOnline(false);
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      void listPendingOfflineSaves().then(async (pending) => {
+        if (pending.length === 0) return;
+        let syncedAny = false;
+
+        for (const item of pending) {
+          if (item.scoreId === scoreId && window.parent !== window) {
+            window.parent.postMessage(
+              {
+                type: 'SCORE_SAVE',
+                xml: item.xml,
+                json: item.json,
+                instrumentSettings: item.instrumentSettings,
+                layoutConfig: item.layoutConfig,
+                ...(item.quickEdit ? { quickEdit: true } : {}),
+              },
+              '*',
+            );
+            await clearPendingOfflineSave(item.scoreId);
+            syncedAny = true;
+          }
+        }
+
+        const remaining = await listPendingOfflineSaves();
+        setPendingOfflineCount(remaining.length);
+
+        if (syncedAny) {
+          setJustSyncedOffline(true);
+          window.setTimeout(() => setJustSyncedOffline(false), 3500);
+        }
+      });
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [scoreId]);
   const saveHandler = isScoreLabs && !hideSave ? handleSave : undefined;
 
   // The host page owns the library, so it does the duplicating; this only hands over the
@@ -3531,6 +3639,37 @@ export default function App() {
                   changeCount === 0
                 }
               />
+              {(!isOnline || pendingOfflineCount > 0 || justSyncedOffline) && (
+                <Chip
+                  icon={
+                    !isOnline || pendingOfflineCount > 0 ? (
+                      <CloudOff fontSize="small" />
+                    ) : (
+                      <CloudDone fontSize="small" />
+                    )
+                  }
+                  label={
+                    !isOnline
+                      ? pendingOfflineCount > 0
+                        ? t.offlinePendingSync.replace('{{count}}', String(pendingOfflineCount))
+                        : t.offlineModeBanner
+                      : pendingOfflineCount > 0
+                        ? t.offlinePendingSync.replace('{{count}}', String(pendingOfflineCount))
+                        : t.offlineSynced
+                  }
+                  size="small"
+                  color={!isOnline || pendingOfflineCount > 0 ? 'warning' : 'success'}
+                  sx={{
+                    position: 'fixed',
+                    bottom: 16,
+                    left: 16,
+                    zIndex: 1300,
+                    fontWeight: 600,
+                    boxShadow: 3,
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
               <Snackbar
                 open={snackbar.open}
                 autoHideDuration={6000}

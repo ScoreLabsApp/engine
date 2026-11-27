@@ -5,7 +5,14 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ShortcutsDialog } from '../../src/components/ShortcutsDialog';
-import { ShortcutsProvider } from '../../src/contexts/ShortcutsContext';
+import {
+  PRESETS,
+  SHORTCUT_CATEGORIES,
+  ShortcutsProvider,
+  doricoProfile,
+  findConflicts,
+  sibeliusProfile,
+} from '../../src/contexts/ShortcutsContext';
 
 const Wrapper = ({ children }: { children: React.ReactNode }) => (
   <ThemeProvider theme={createTheme()}>
@@ -74,5 +81,34 @@ describe('ShortcutsDialog', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('ships conflict-free Dorico, Sibelius, MuseScore, ScoreLabs, and Noteflight presets', () => {
+    expect(PRESETS.map((p) => p.id)).toEqual([
+      'scorelabs',
+      'musescore',
+      'dorico',
+      'sibelius',
+      'noteflight',
+    ]);
+
+    for (const preset of PRESETS) {
+      for (const category of SHORTCUT_CATEGORIES) {
+        for (const [keyStr, actionValue] of Object.entries(preset[category])) {
+          if (!actionValue) continue;
+          expect(findConflicts(preset, keyStr, { category, actionValue })).toEqual([]);
+        }
+      }
+    }
+
+    // Verify Dorico & Sibelius signature duration & special bindings
+    expect(doricoProfile.durations['6']).toBe('quarter');
+    expect(doricoProfile.special[',']).toBe('rest-mode');
+    expect(doricoProfile.special['t']).toBe('tie');
+    expect(doricoProfile.special['l']).toBe('toggle-repitch');
+
+    expect(sibeliusProfile.durations['4']).toBe('quarter');
+    expect(sibeliusProfile.special['0']).toBe('rest-mode');
+    expect(sibeliusProfile.special['x']).toBe('flip');
   });
 });

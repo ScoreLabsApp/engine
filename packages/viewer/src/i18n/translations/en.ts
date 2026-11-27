@@ -1470,6 +1470,17 @@ export const en = {
   loopTo: 'Bar B',
   loopRamp: 'Ramp +%',
   playChordSymbols: 'Play chord symbols',
+  exportImageTitle: 'Export Image / Excerpt',
+  exportImageSubtitle: 'Download high-resolution PNG or vector SVG for slides, worksheets & web',
+  copyPng: 'Copy PNG',
+  copied: 'Copied!',
+  format: 'FORMAT',
+  exportScope: 'RANGE',
+  fullPage: 'Full page',
+  measureExcerpt: 'Measure excerpt',
+  resolution: 'RESOLUTION',
+  transparentBackground: 'Transparent background',
+  autoCropWhitespace: 'Auto-crop whitespace',
   resetMix: 'Reset mix',
   done: 'Done',
   vocalGuide: 'Vocal Guide',
@@ -2170,6 +2181,9 @@ export const en = {
   keySpace: 'Space',
   shortcutUnassigned: 'Unassigned',
   playPracticeSession: 'Play Practice Session',
+  offlineModeBanner: 'Offline — changes saved locally',
+  offlinePendingSync: 'Offline — {{count}} pending',
+  offlineSynced: 'Offline changes synced',
 };
 
 export type ViewerTranslationKey = typeof en;

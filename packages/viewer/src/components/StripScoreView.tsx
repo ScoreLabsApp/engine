@@ -157,7 +157,7 @@ export function StripScoreView({
     return () => ro.disconnect();
   }, []);
 
-  const musicFontReady = useMusicFont();
+  const musicFontReady = useMusicFont(layoutConfig?.musicFont);
 
   // Render score to tiled canvases so long horizontal strips stay under the browser's
   // 32,767 px canvas limit and render at full Retina devicePixelRatio.

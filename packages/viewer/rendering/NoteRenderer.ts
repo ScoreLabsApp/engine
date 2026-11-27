@@ -589,7 +589,7 @@ export class NoteRenderer {
     return this.config.theme || 'light';
   }
 
-  private get musicFont(): 'Standard' | 'Jazz' {
+  private get musicFont(): 'Standard' | 'Leland' | 'Jazz' {
     return this.config.musicFont;
   }
 

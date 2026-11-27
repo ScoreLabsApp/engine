@@ -202,6 +202,7 @@ import {
 } from '../utils/tabEntry';
 import { usePremiumFeatures } from '../utils/tier';
 import { BaseDialog } from './BaseDialog';
+import { ImageExportDialog } from './ImageExportDialog';
 import { ChordDialog } from './ChordDialog';
 import { ClefDialog } from './ClefDialog';
 import type { ConductorPattern, ConductorStatus } from './ConductorModePanel';
@@ -904,6 +905,7 @@ export function ScoreCanvas({
       exportMusicXML: onDownloadMusicXML,
       exportMIDI: onDownloadMIDI,
       exportMP3: () => requirePremium('MP3 Export', onDownloadMP3),
+      exportImage: () => setImageExportOpen(true),
       exportJSON: handleExportJSON,
       exportWaterfall: handleExportWaterfall,
       toggleConductorStage,
@@ -1304,6 +1306,7 @@ export function ScoreCanvas({
 
   // Annotation state
   const [isAnnotationDialogOpen, setIsAnnotationDialogOpen] = useState(false);
+  const [imageExportOpen, setImageExportOpen] = useState(false);
   const [isShortcutsDialogOpen, setIsShortcutsDialogOpen] = useState(false);
   const [isPedalSettingsOpen, setIsPedalSettingsOpen] = useState(false);
   const [annotationText, setAnnotationText] = useState('');
@@ -2350,7 +2353,7 @@ export function ScoreCanvas({
   // Calculate layout at native resolution
   // Read before the layout, which depends on it: the engraved glyphs are not the same widths
   // as the hand-drawn ones, so the font arriving has to recalculate the page, not just repaint.
-  const musicFontReady = useMusicFont();
+  const musicFontReady = useMusicFont(layoutConfig.musicFont);
 
   // Flow and Scroll both stack their pages in one scrolling column; Scroll just has one page.
   const isContinuousView = viewMode === ViewMode.Flow || viewMode === ViewMode.Scroll;
@@ -10891,6 +10894,16 @@ export function ScoreCanvas({
               onClose={closeContextMenu}
               actions={contextMenuActions}
             />
+
+            {imageExportOpen && (
+              <ImageExportDialog
+                open={imageExportOpen}
+                onClose={() => setImageExportOpen(false)}
+                score={score}
+                layout={layout}
+                layoutConfig={layoutConfig}
+              />
+            )}
           </Box>
         </Box>
 

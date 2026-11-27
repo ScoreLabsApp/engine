@@ -1427,9 +1427,9 @@ export function useCanvasInteraction(props: InteractionHandlersProps) {
         return;
       }
 
-      // Score Info / Cover Page Click
-      if (pIdx === 0 && layout && layout.pages.length > 0) {
-        const page = layout.pages[0];
+      // Score Info / Cover Page Click (supports page 0 and page 1+ when a cover page precedes music)
+      if (layout && pIdx >= 0 && pIdx < layout.pages.length) {
+        const page = layout.pages[pIdx];
 
         if (page.isCoverPage) {
           if (isEditMode) setIsScoreInfoDialogOpen(true);
@@ -1437,22 +1437,22 @@ export function useCanvasInteraction(props: InteractionHandlersProps) {
           return;
         }
 
-        const ty = page.titleY || 0;
-        const sy = page.subtitleY || 0;
-        const cy = page.composerY || 0;
-        const ly = page.lyricistY || 0;
-        const copyY = page.copyrightY || 0;
+        const ty = page.titleY;
+        const sy = page.subtitleY;
+        const cy = page.composerY;
+        const ly = page.lyricistY;
+        const copyY = page.copyrightY;
         const tx = page.width / 2;
         const marginR = layoutConfig.marginRight || 40;
         const marginL = layoutConfig.marginLeft || 40;
         const cx = page.width - marginR;
 
-        if (Math.abs(y - ty) < 30 && Math.abs(x - tx) < 200) {
+        if (ty !== undefined && Math.abs(y - ty) < 35 && Math.abs(x - tx) < 250) {
           if (isEditMode) setIsScoreInfoDialogOpen(true);
           cleanupDrag();
           return;
         }
-        if (Math.abs(y - sy) < 15 && Math.abs(x - tx) < 150) {
+        if (sy !== undefined && Math.abs(y - sy) < 18 && Math.abs(x - tx) < 200) {
           if (isEditMode) setIsScoreInfoDialogOpen(true);
           cleanupDrag();
           return;
@@ -1462,22 +1462,17 @@ export function useCanvasInteraction(props: InteractionHandlersProps) {
           cleanupDrag();
           return;
         }
-        if (Math.abs(y - cy) < 15 && x > cx - 150 && x < cx + 20) {
+        if (cy !== undefined && Math.abs(y - cy) < 18 && x > cx - 200 && x < cx + 20) {
           if (isEditMode) setIsScoreInfoDialogOpen(true);
           cleanupDrag();
           return;
         }
-        if (
-          page.lyricistY !== undefined &&
-          Math.abs(y - ly) < 15 &&
-          x > marginL - 20 &&
-          x < marginL + 150
-        ) {
+        if (ly !== undefined && Math.abs(y - ly) < 15 && x > marginL - 20 && x < marginL + 180) {
           if (isEditMode) setIsScoreInfoDialogOpen(true);
           cleanupDrag();
           return;
         }
-        if (page.copyrightY !== undefined && Math.abs(y - copyY) < 15 && Math.abs(x - tx) < 250) {
+        if (copyY !== undefined && Math.abs(y - copyY) < 15 && Math.abs(x - tx) < 250) {
           if (isEditMode) setIsScoreInfoDialogOpen(true);
           cleanupDrag();
           return;

@@ -57,7 +57,7 @@ export function drawTimeSignature(
   beats: number,
   beatType: number,
   staffLineSpacing: number,
-  musicFont: 'Standard' | 'Jazz' = 'Standard',
+  musicFont: 'Standard' | 'Leland' | 'Jazz' = 'Standard',
   symbol: 'common' | 'cut' | 'normal' = 'normal',
   yOffset: number = 0, // Vertical offset adjustment
   scale: number = 1.0,

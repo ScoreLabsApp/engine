@@ -27,8 +27,23 @@
 /** SMuFL fonts are drawn on a staff one em tall (SMuFL §2.1). */
 export const STAFF_SPACES_PER_EM = 4;
 
-/** The family name Bravura registers under. */
+/** The default family name Bravura registers under. */
 export const MUSIC_FONT_FAMILY = 'Bravura';
+
+export type SmuflFontFamily = 'Bravura' | 'Leland' | 'Petaluma';
+
+let activeMusicFontFamily: SmuflFontFamily = 'Bravura';
+
+export function getActiveMusicFontFamily(): SmuflFontFamily {
+  return activeMusicFontFamily;
+}
+
+export function setActiveMusicFontFamily(family: SmuflFontFamily): void {
+  if (activeMusicFontFamily === family) return;
+  activeMusicFontFamily = family;
+  advanceCache.clear();
+  inkCache.clear();
+}
 
 /**
  * The font size that makes one em span one staff.
@@ -335,7 +350,7 @@ export function drawSmuflGlyph(
   options: SmuflDrawOptions = {},
 ): void {
   ctx.save();
-  ctx.font = `${musicFontSize(staffLineSpacing)}px ${MUSIC_FONT_FAMILY}`;
+  ctx.font = `${musicFontSize(staffLineSpacing)}px "${activeMusicFontFamily}"`;
   ctx.textAlign = options.align ?? 'left';
   ctx.textBaseline = 'alphabetic';
   if (options.color) ctx.fillStyle = options.color;
@@ -350,7 +365,7 @@ export function smuflGlyphWidth(
   staffLineSpacing: number,
 ): number {
   ctx.save();
-  ctx.font = `${musicFontSize(staffLineSpacing)}px ${MUSIC_FONT_FAMILY}`;
+  ctx.font = `${musicFontSize(staffLineSpacing)}px "${activeMusicFontFamily}"`;
   const { width } = ctx.measureText(glyph);
   ctx.restore();
   return width;
@@ -396,7 +411,7 @@ export function smuflAdvanceSpaces(glyph: string): number {
   const ctx = measurementContext();
   if (!ctx) return 0;
 
-  ctx.font = `${MEASURE_EM}px ${MUSIC_FONT_FAMILY}`;
+  ctx.font = `${MEASURE_EM}px "${activeMusicFontFamily}"`;
   const spaces = ctx.measureText(glyph).width / (MEASURE_EM / STAFF_SPACES_PER_EM);
 
   if (measurementsTrusted) advanceCache.set(glyph, spaces);
@@ -440,7 +455,7 @@ export function smuflInkBox(glyph: string): SmuflInkBox {
   const ctx = measurementContext();
   if (!ctx) return empty;
 
-  ctx.font = `${MEASURE_EM}px ${MUSIC_FONT_FAMILY}`;
+  ctx.font = `${MEASURE_EM}px "${activeMusicFontFamily}"`;
   const m = ctx.measureText(glyph);
   const perSpace = MEASURE_EM / STAFF_SPACES_PER_EM;
 

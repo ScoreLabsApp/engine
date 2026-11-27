@@ -197,7 +197,7 @@ export function getFontString(
     fontWeight: 'normal' | 'bold';
     fontStyle: 'normal' | 'italic';
   },
-  musicFont: 'Standard' | 'Jazz',
+  musicFont: 'Standard' | 'Leland' | 'Jazz',
 ): string {
   const fontFamily = musicFont === 'Jazz' ? '"Patrick Hand", cursive' : style.fontFamily;
   return `${style.fontWeight} ${style.fontStyle} ${style.fontSize}px ${fontFamily}`;

@@ -240,6 +240,77 @@ export const museScoreProfile: ShortcutProfile = {
   })(),
 };
 
+export const doricoProfile: ShortcutProfile = {
+  ...defaultScoreLabsProfile,
+  id: 'dorico',
+  name: 'Dorico',
+  durations: {
+    '1': Duration.OneHundredTwentyEighth,
+    '2': Duration.SixtyFourth,
+    '3': Duration.ThirtySecond,
+    '4': Duration.Sixteenth,
+    '5': Duration.Eighth,
+    '6': Duration.Quarter,
+    '7': Duration.Half,
+    '8': Duration.Whole,
+    '9': Duration.Breve,
+  },
+  accidentals: {
+    '+': Accidental.Sharp,
+    '=': Accidental.Sharp,
+    '-': Accidental.Flat,
+    '0': Accidental.Natural,
+    x: Accidental.DoubleSharp,
+    x_Alt: Accidental.DoubleFlat,
+  },
+  special: (() => {
+    const base = { ...SHARED_SPECIAL };
+    delete base['0'];
+    delete base[','];
+    delete base['R'];
+    return {
+      ...base,
+      ',': 'rest-mode' as const,
+      t: 'tie' as const,
+      l: 'toggle-repitch' as const,
+    };
+  })(),
+};
+
+export const sibeliusProfile: ShortcutProfile = {
+  ...defaultScoreLabsProfile,
+  id: 'sibelius',
+  name: 'Sibelius',
+  durations: {
+    '1': Duration.ThirtySecond,
+    '2': Duration.Sixteenth,
+    '3': Duration.Eighth,
+    '4': Duration.Quarter,
+    '5': Duration.Half,
+    '6': Duration.Whole,
+    '7': Duration.Breve,
+    '8': Duration.Longa,
+    '9': Duration.SixtyFourth,
+  },
+  accidentals: {
+    '+': Accidental.Sharp,
+    '-': Accidental.Flat,
+    '=': Accidental.Natural,
+    x_ShiftAlt: Accidental.DoubleSharp,
+    x_Alt: Accidental.DoubleFlat,
+  },
+  special: (() => {
+    const base = { ...SHARED_SPECIAL };
+    delete base[','];
+    delete base['X'];
+    return {
+      ...base,
+      t: 'tie' as const,
+      x: 'flip' as const,
+    };
+  })(),
+};
+
 export const noteflightProfile: ShortcutProfile = {
   ...defaultScoreLabsProfile,
   id: 'noteflight',
@@ -261,7 +332,13 @@ export const noteflightProfile: ShortcutProfile = {
   special: { ...SHARED_SPECIAL },
 };
 
-export const PRESETS = [defaultScoreLabsProfile, museScoreProfile, noteflightProfile];
+export const PRESETS = [
+  defaultScoreLabsProfile,
+  museScoreProfile,
+  doricoProfile,
+  sibeliusProfile,
+  noteflightProfile,
+];
 
 /**
  * Canonical string for a key press, shared by the resolver and the remapping

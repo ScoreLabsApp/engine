@@ -11,7 +11,7 @@ export function drawDynamic(
   dynamic: string, // Cast from enum or pass string
   staffLineSpacing: number,
   color: string = '#000',
-  musicFont: 'Standard' | 'Jazz' = 'Standard',
+  musicFont: 'Standard' | 'Leland' | 'Jazz' = 'Standard',
 ): void {
   ctx.save();
   ctx.fillStyle = color;

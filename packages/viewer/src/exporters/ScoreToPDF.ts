@@ -131,7 +131,7 @@ export class ScoreToPDF {
       // Wait for fonts to be ready to ensure text renders correctly. The music font is
       // awaited rather than assumed: an export is a one-shot render with no second paint to
       // fall back on, so a PDF made before it loaded would keep the hand-drawn glyphs for good.
-      await ensureMusicFont();
+      await ensureMusicFont(config.musicFont);
       const logo = await loadBrandAssets();
 
       if (document.fonts) {
@@ -229,7 +229,7 @@ export class ScoreToPDF {
     let isFirstPage = true;
 
     // As above: an export gets one render, so the music font is awaited rather than hoped for.
-    await ensureMusicFont();
+    await ensureMusicFont(config.musicFont);
     const logo = await loadBrandAssets();
 
     if (document.fonts) {

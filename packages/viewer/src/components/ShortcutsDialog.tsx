@@ -325,6 +325,55 @@ export function ShortcutsDialog({ open, onClose }: ShortcutsDialogProps) {
         </Stack>
       </Box>
 
+      {/* Signature keys summary strip for the active preset so switchers verify muscle memory at a glance */}
+      <Stack
+        direction="row"
+        spacing={0.75}
+        flexWrap="wrap"
+        useFlexGap
+        sx={{
+          mb: 2,
+          px: 1.5,
+          py: 1,
+          borderRadius: '10px',
+          bgcolor: (theme) =>
+            theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.025)',
+          border: '1px solid',
+          borderColor: 'divider',
+        }}
+      >
+        {(
+          [
+            ['durations', 'quarter', t.scQuarterNote],
+            ['durations', 'eighth', t.scEighthNote],
+            ['special', 'rest-mode', t.scToggleRest],
+            ['special', 'tie', t.scTie],
+            ['special', 'slur', t.scSlur],
+            ['special', 'flip', t.scFlipDirection],
+            ['special', 'toggle-repitch', t.scRepitchMode],
+          ] as Array<[ShortcutCategory, string, string]>
+        ).map(([cat, actionVal, label]) => {
+          const map = activeProfile[cat] as Partial<Record<string, string>>;
+          const entry = Object.entries(map).find(([, v]) => v === actionVal);
+          if (!entry) return null;
+
+          return (
+            <Chip
+              key={`${cat}-${actionVal}`}
+              size="small"
+              variant="outlined"
+              label={`${label}: ${formatKeyString(entry[0])}`}
+              sx={{
+                fontSize: '0.72rem',
+                fontWeight: 600,
+                height: 24,
+                borderRadius: '7px',
+              }}
+            />
+          );
+        })}
+      </Stack>
+
       {error && (
         <Alert
           severity="warning"

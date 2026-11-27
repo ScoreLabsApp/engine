@@ -20,7 +20,7 @@ export function drawArticulation(
   stemDirection: 'up' | 'down',
   ls: number,
   color: string = '#000',
-  _musicFont: 'Standard' | 'Jazz' = 'Standard',
+  _musicFont: 'Standard' | 'Leland' | 'Jazz' = 'Standard',
   /** Only read for a fermata, which is the one articulation whose sign has lengths. */
   fermataShape: FermataShape = 'normal',
 ): void {
@@ -494,7 +494,7 @@ export function drawOrnament(
   ornament: Ornament,
   ls: number,
   color: string = '#000',
-  musicFont: 'Standard' | 'Jazz' = 'Standard',
+  musicFont: 'Standard' | 'Leland' | 'Jazz' = 'Standard',
   details?: OrnamentDetails,
 ): void {
   ctx.save();

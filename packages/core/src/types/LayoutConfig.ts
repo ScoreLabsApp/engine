@@ -57,7 +57,7 @@ export interface LayoutConfig {
    */
   spacingExponent?: number;
   firstSystemIndentation: number; // Multiplier of staffLineSpacing
-  musicFont: 'Standard' | 'Jazz';
+  musicFont: 'Standard' | 'Leland' | 'Jazz';
   showMeasureNumbers: boolean;
   measureNumberMode: 'system' | 'interval' | 'measure';
   measureNumberInterval: number;

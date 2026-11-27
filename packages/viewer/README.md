@@ -2,7 +2,7 @@
 
 <img src="https://scorelabs.app/logo_green.svg" alt="ScoreLabs Logo" width="300" />
 
-`@scorelabs/viewer` is an open-source, canvas-based music notation renderer and interactive score viewer for the web. Give it MusicXML and it draws engraved sheet music you can play back, edit and export. It is the engine behind [ScoreLabs](https://scorelabs.app).
+`@scorelabs/viewer` is an open-source, canvas-based music notation renderer and interactive score viewer for the web. Give it MusicXML and it draws engraved sheet music you can play back, edit and export. It is the engine behind [ScoreLabs](https://scorelabs.app); read more at [scorelabs.app/open-source](https://scorelabs.app/open-source).
 
 ## Screenshots
 

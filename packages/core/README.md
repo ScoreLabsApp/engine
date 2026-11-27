@@ -2,7 +2,7 @@
 
 <img src="https://scorelabs.app/logo_green.svg" alt="ScoreLabs Logo" width="300" />
 
-Open-source core logic and models for music notation, used by [ScoreLabs](https://scorelabs.app). This package provides the foundational data structures and algorithms used across the ScoreLabs ecosystem, including the `Note` and `NoteSet` models, instrument definitions, and MusicXML importing capabilities.
+Open-source core logic and models for music notation, used by [ScoreLabs](https://scorelabs.app) (see [scorelabs.app/open-source](https://scorelabs.app/open-source)). This package provides the foundational data structures and algorithms used across the ScoreLabs ecosystem, including the `Note` and `NoteSet` models, instrument definitions, and MusicXML importing capabilities.
 
 ## Screenshots
 

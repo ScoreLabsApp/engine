@@ -2,7 +2,7 @@
 
 <img src="https://scorelabs.app/logo_green.svg" alt="ScoreLabs" width="260" />
 
-**An open-source music notation engine for the web.** Render MusicXML as engraved sheet music on an HTML canvas, play it back, edit it, and export it, all in the browser. It is the engine behind [ScoreLabs](https://scorelabs.app), published under the GNU AGPL v3.
+**An open-source music notation engine for the web.** Render MusicXML as engraved sheet music on an HTML canvas, play it back, edit it, and export it, all in the browser. It is the engine behind [ScoreLabs](https://scorelabs.app), published under the GNU AGPL v3. Overview, licensing and FAQ: **[scorelabs.app/open-source](https://scorelabs.app/open-source)**.
 
 ![The ScoreLabs editor showing the first page of Beethoven's Moonlight Sonata](packages/viewer/docs/screenshots/score-editor.png)
 
@@ -24,7 +24,7 @@ const score = new MusicXMLParser().parse(musicXmlString);
 console.log(score.title, score.parts.length);
 ```
 
-See [`packages/viewer/README.md`](packages/viewer/README.md) for rendering a score in a React app, and the [developer docs](https://scorelabs.app/developers) for the full API.
+See [`packages/viewer/README.md`](packages/viewer/README.md) for rendering a score in a React app, and [scorelabs.app/open-source](https://scorelabs.app/open-source) for an overview of the engine and its licensing.
 
 ## What's inside
 

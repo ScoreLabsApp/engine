@@ -14,6 +14,7 @@ export function assignmentModes(
   const task = settings?.task;
   return {
     isMarkupTask: !isAnnotationMode && task === 'markup' && submissionStatus === 'IN_PROGRESS',
-    isPracticeOnly: !isAnnotationMode && (task === 'practice' || task === 'markup'),
+    isPracticeOnly:
+      !isAnnotationMode && (task === 'practice' || task === 'markup' || task === 'sight_reading'),
   };
 }

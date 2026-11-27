@@ -3311,6 +3311,10 @@ export default function App() {
                     onPlaybackEngineChange={setPlaybackEngine}
                     expressive={expressive}
                     onExpressiveChange={setExpressive}
+                    loopRange={loopRange}
+                    onLoopRangeChange={handleLoopRangeChange}
+                    chordPlayback={chordPlayback}
+                    onChordPlaybackChange={handleChordPlaybackChange}
                     onLoadSATBTemplate={handleLoadSATBTemplate}
                     initialEditMode={initialEditMode}
                     isEditMode={isEditMode}

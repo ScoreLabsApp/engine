@@ -218,7 +218,6 @@ import { MountWhileOpen } from './MountWhileOpen';
 import { MovementDialog } from './MovementDialog';
 import { MovementNavigator } from './MovementNavigator';
 import { NoteDuration, NoteInputToolbar, PlaybackTimeline } from './NoteInputToolbar';
-import { NoteInputStrip } from './Toolbar/NoteInputStrip';
 import { PageTurnerDialog } from './PageTurnerDialog';
 import { PageTurnerHud } from './PageTurnerHud';
 import { PedalSettingsDialog } from './PedalSettingsDialog';
@@ -240,6 +239,7 @@ import { DrumPadDock, TabInputDock } from './TabletInstrumentDock';
 import { TempoDialog } from './TempoDialog';
 import { TextDialog } from './TextDialog';
 import { TimeSignatureDialog } from './TimeSignatureDialog';
+import { NoteInputStrip } from './Toolbar/NoteInputStrip';
 import { LucideIcon } from './Toolbar/ToolbarIcons';
 import { TouchTextEntryBar } from './TouchTextEntryBar';
 import { TranscribeDialog } from './TranscribeDialog';
@@ -417,6 +417,22 @@ export interface ScoreCanvasProps {
   onPlaybackEngineChange?: (engine: 'synth' | 'samples') => void;
   expressive?: boolean;
   onExpressiveChange?: (expressive: boolean) => void;
+  loopRange?: {
+    startMeasure: number;
+    endMeasure: number;
+    rampStepPercent: number;
+    maxSpeedPercent: number;
+  } | null;
+  onLoopRangeChange?: (
+    range: {
+      startMeasure: number;
+      endMeasure: number;
+      rampStepPercent: number;
+      maxSpeedPercent: number;
+    } | null,
+  ) => void;
+  chordPlayback?: boolean;
+  onChordPlaybackChange?: (enabled: boolean) => void;
   initialLearningMode?: boolean;
   initialConductorMode?: boolean;
   isPlaybackFinished?: boolean;
@@ -591,6 +607,10 @@ export function ScoreCanvas({
   onPlaybackEngineChange,
   expressive = true,
   onExpressiveChange,
+  loopRange = null,
+  onLoopRangeChange,
+  chordPlayback = false,
+  onChordPlaybackChange,
   initialLearningMode = false,
   initialConductorMode = false,
   isPlaybackFinished = false,
@@ -847,6 +867,17 @@ export function ScoreCanvas({
         onUpdateScore?.(score.withIsConcertPitch(next));
       },
       toggleSwing: () => onUpdateScore?.(score.withSwing(!score.swing)),
+      toggleExpressive: () => onExpressiveChange?.(!expressive),
+      setLoopRange: (
+        range: {
+          startMeasure: number;
+          endMeasure: number;
+          rampStepPercent: number;
+          maxSpeedPercent: number;
+        } | null,
+      ) => onLoopRangeChange?.(range),
+      toggleChordPlayback: (val?: boolean) =>
+        onChordPlaybackChange?.(typeof val === 'boolean' ? val : !chordPlayback),
       generateVocalGuide: handleGenerateVocalGuide,
       toggleLearningMode: (val: boolean) => setIsLearningMode(val),
       toggleConductor: () => setConductorEnabled((prev) => !prev),
@@ -2006,6 +2037,12 @@ export function ScoreCanvas({
             isConcertPitch,
             isSwing: !!score.swing,
             isExpressive: expressive,
+            loopRange,
+            chordPlayback,
+            totalMeasures: Math.max(
+              1,
+              ...score.parts.map((p) => p.staves[0]?.measures.length ?? 0),
+            ),
             isLearningMode,
             waitMode,
             ignoreOctaves,
@@ -2025,6 +2062,9 @@ export function ScoreCanvas({
     isConcertPitch,
     score.swing,
     expressive,
+    loopRange,
+    chordPlayback,
+    score.parts,
     isLearningMode,
     waitMode,
     ignoreOctaves,
@@ -3461,7 +3501,7 @@ export function ScoreCanvas({
 
       const isCoverPage = Boolean(
         page.isCoverPage ||
-          (viewMode !== ViewMode.Strip && viewScore.hasCoverPage && pageIndex === 0),
+        (viewMode !== ViewMode.Strip && viewScore.hasCoverPage && pageIndex === 0),
       );
       const rendersScoreMeta =
         isCoverPage || page.titleY !== undefined || page.copyrightY !== undefined;

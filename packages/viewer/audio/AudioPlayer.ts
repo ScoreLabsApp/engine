@@ -351,28 +351,33 @@ export class AudioPlayer {
    */
   private ensureMasterReverb(): void {
     if (this.masterReverb) return;
-    const master = this.ensureMasterChain();
-    const params = this.getReverbParams(this.reverbLevel, this.ensembleSpace);
-    this.masterReverb = new Tone.Convolver(
-      this.getRoomImpulse(this.reverbLevel, this.ensembleSpace),
-    );
-    this.masterReverb.connect(master);
+    try {
+      const master = this.ensureMasterChain();
+      const params = this.getReverbParams(this.reverbLevel, this.ensembleSpace);
+      this.masterReverb = new Tone.Convolver(
+        this.getRoomImpulse(this.reverbLevel, this.ensembleSpace),
+      );
+      this.masterReverb.connect(master);
 
-    // Acoustic staging:
-    // - Pre-delay separates dry attack transients from the diffuse room reflection tail.
-    // - Highpass filter (Abbey Road technique, ~135-180 Hz) prevents bass instruments, timpani,
-    //   and kick drums from filling the hall impulse with low-frequency mud.
-    // - Lowpass filter (6500 Hz) rolls off excessive high-frequency splash into the comb filters.
-    this.reverbPreDelay = new Tone.Delay(params.preDelaySec);
-    this.reverbHighpass = new Tone.Filter(params.highpassHz, 'highpass');
-    this.reverbFilter = new Tone.Filter(6500, 'lowpass');
-    this.reverbPreDelay.connect(this.reverbHighpass);
-    this.reverbHighpass.connect(this.reverbFilter);
-    this.reverbFilter.connect(this.masterReverb);
+      // Acoustic staging:
+      // - Pre-delay separates dry attack transients from the diffuse room reflection tail.
+      // - Highpass filter (Abbey Road technique, ~135-180 Hz) prevents bass instruments, timpani,
+      //   and kick drums from filling the hall impulse with low-frequency mud.
+      // - Lowpass filter (6500 Hz) rolls off excessive high-frequency splash into the comb filters.
+      this.reverbPreDelay = new Tone.Delay(params.preDelaySec);
+      this.reverbHighpass = new Tone.Filter(params.highpassHz, 'highpass');
+      this.reverbFilter = new Tone.Filter(6500, 'lowpass');
+      this.reverbPreDelay.connect(this.reverbHighpass);
+      this.reverbHighpass.connect(this.reverbFilter);
+      this.reverbFilter.connect(this.masterReverb);
 
-    this.reverbReturn = new Tone.Channel({ volume: params.returnDb });
-    this.reverbReturn.receive(this.reverbBus);
-    this.reverbReturn.connect(this.reverbPreDelay);
+      this.reverbReturn = new Tone.Channel({ volume: params.returnDb });
+      this.reverbReturn.receive(this.reverbBus);
+      this.reverbReturn.connect(this.reverbPreDelay);
+    } catch (err) {
+      console.warn('[AudioPlayer] Master reverb unavailable, continuing dry:', err);
+      this.masterReverb = null;
+    }
   }
 
   /**
@@ -498,19 +503,27 @@ export class AudioPlayer {
     space: EnsembleSpace = this.ensembleSpace,
   ): Tone.ToneAudioBuffer {
     const ctx = Tone.getContext();
-    const key = `${level}:${space}@${ctx.sampleRate}`;
+    const sampleRate =
+      typeof ctx.sampleRate === 'number' && ctx.sampleRate > 0 ? ctx.sampleRate : 44100;
+    const key = `${level}:${space}@${sampleRate}`;
     const cached = this.roomImpulses.get(key);
     if (cached) return cached;
 
     const params = this.getReverbParams(level, space);
     const [left, right] = roomImpulseChannels({
-      sampleRate: ctx.sampleRate,
+      sampleRate,
       rt60: params.rt60,
       dampeningHz: params.dampeningHz,
       earlyReflectionSpanSec: params.earlyReflectionSpanSec,
       diffusionBloomSec: params.diffusionBloomSec,
     });
-    const buffer = ctx.createBuffer(2, left.length, ctx.sampleRate);
+    let buffer: AudioBuffer;
+
+    try {
+      buffer = ctx.createBuffer(2, left.length, sampleRate);
+    } catch {
+      buffer = new AudioBuffer({ numberOfChannels: 2, length: left.length, sampleRate });
+    }
     buffer.copyToChannel(left, 0);
     buffer.copyToChannel(right, 1);
 
@@ -524,7 +537,11 @@ export class AudioPlayer {
     const params = this.getReverbParams(this.reverbLevel, this.ensembleSpace);
 
     if (this.masterReverb) {
-      this.masterReverb.buffer = this.getRoomImpulse(this.reverbLevel, this.ensembleSpace);
+      try {
+        this.masterReverb.buffer = this.getRoomImpulse(this.reverbLevel, this.ensembleSpace);
+      } catch (err) {
+        console.warn('[AudioPlayer] Failed to update room impulse:', err);
+      }
     }
     if (this.reverbReturn) {
       this.reverbReturn.volume.value = params.returnDb;
